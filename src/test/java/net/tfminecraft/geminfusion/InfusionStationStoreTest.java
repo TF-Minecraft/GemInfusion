@@ -205,4 +205,82 @@ class InfusionStationStoreTest {
       log.verify(() -> GoldsmithLog.warn(contains("Directory sync failed")));
     }
   }
+
+  @Test
+  void flushWritesOnlyTablesThatDifferFromTheirLastSave() throws Exception {
+    InfusionBlock table = station(2);
+    Path file = store.fileFor(table.getLocation());
+    assertTrue(store.saveIfChanged(table));
+    // An old timestamp shows whether the file was rewritten.
+    var old = java.nio.file.attribute.FileTime.fromMillis(0);
+    Files.setLastModifiedTime(file, old);
+    assertTrue(store.saveIfChanged(table));
+    assertEquals(old, Files.getLastModifiedTime(file));
+    assertTrue(store.save(table), "deposits, hits and drops always write");
+    assertNotEquals(old, Files.getLastModifiedTime(file));
+
+    table.setInfustionHits(3);
+    assertTrue(store.saveIfChanged(table));
+    assertEquals(3, new InfusionStationStore().loadAll().getFirst().getInfusionHits());
+    table.setInfustionHits(5);
+    ItemStack rolled = new ItemStack(Material.EMERALD);
+    table.pendingDrops.add(new InfusionBlock.Drop(rolled, "a"));
+    assertTrue(store.saveIfChanged(table));
+    assertEquals(table.pendingDrops, new InfusionStationStore().loadAll().getFirst().pendingDrops);
+  }
+
+  @Test
+  void flushRetriesASaveThatFailedOrWasNotFullySynced() throws Exception {
+    InfusionBlock table = station(1);
+    Path file = store.fileFor(table.getLocation());
+    assertTrue(store.save(table));
+    try (var channels = mockStatic(FileChannel.class, CALLS_REAL_METHODS);
+        var log = mockStatic(GoldsmithLog.class)) {
+      channels.when(() -> FileChannel.open(any(Path.class), eq(StandardOpenOption.WRITE)))
+          .thenThrow(new java.io.IOException("Disk full"));
+      table.setInfustionHits(2);
+      assertFalse(store.saveIfChanged(table));
+      // Back at the state saved first: the failure in between still makes the next flush write.
+      table.setInfustionHits(1);
+      assertFalse(store.saveIfChanged(table));
+    }
+    assertEquals(1, new InfusionStationStore().loadAll().getFirst().getInfusionHits());
+    var old = java.nio.file.attribute.FileTime.fromMillis(0);
+    Files.setLastModifiedTime(file, old);
+    assertTrue(store.saveIfChanged(table));
+    assertNotEquals(old, Files.getLastModifiedTime(file), "the failed save is written again");
+
+    try (var channels = mockStatic(FileChannel.class, CALLS_REAL_METHODS);
+        var log = mockStatic(GoldsmithLog.class)) {
+      channels.when(() -> FileChannel.open(store.folder(), StandardOpenOption.READ))
+          .thenThrow(new java.io.IOException("Directory sync failed"));
+      table.setInfustionHits(2);
+      assertTrue(store.save(table));
+    }
+    Files.setLastModifiedTime(file, old);
+    assertTrue(store.saveIfChanged(table));
+    assertNotEquals(old, Files.getLastModifiedTime(file), "a save without its directory sync is written again");
+    assertEquals(2, new InfusionStationStore().loadAll().getFirst().getInfusionHits());
+  }
+
+  @Test
+  void removedAndReloadedTablesDoNotMatchAnEarlierSave() throws Exception {
+    InfusionBlock table = station(0);
+    Path file = store.fileFor(table.getLocation());
+    assertTrue(store.save(table));
+    assertTrue(store.delete(table));
+    assertTrue(store.saveIfChanged(station(0)), "a new table with the same gems at the same place");
+    assertTrue(Files.exists(file));
+    Files.delete(file);
+    assertTrue(store.saveIfChanged(table));
+    assertTrue(Files.exists(file), "a file removed by hand is written again");
+    Files.writeString(file, "replaced by hand");
+    assertTrue(store.saveIfChanged(table));
+    InfusionBlock restored = store.loadAll().getFirst();
+    var old = java.nio.file.attribute.FileTime.fromMillis(0);
+    Files.setLastModifiedTime(file, old);
+    assertTrue(store.saveIfChanged(restored));
+    assertNotEquals(old, Files.getLastModifiedTime(file), "the first flush after loading writes");
+    assertEquals(0, new InfusionStationStore().loadAll().getFirst().getInfusionHits());
+  }
 }

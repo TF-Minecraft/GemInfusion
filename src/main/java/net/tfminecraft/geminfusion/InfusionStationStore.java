@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
@@ -25,6 +26,8 @@ import net.tfminecraft.geminfusion.goldsmith.GoldsmithLog;
 /** One atomic snapshot per infusion table; rejected snapshots remain untouched. */
 final class InfusionStationStore {
 	private final Set<Path> rejected = new HashSet<>();
+	/** Tables whose last save fully reached the disk. */
+	private final Set<Path> synced = new HashSet<>();
 
 	Path folder() {
 		return InfusionMain.plugin.getDataFolder().toPath().resolve("data/infusion-stations");
@@ -38,6 +41,7 @@ final class InfusionStationStore {
 	List<InfusionBlock> loadAll() {
 		List<InfusionBlock> stations = new ArrayList<>();
 		rejected.clear();
+		synced.clear();
 		try {
 			Files.createDirectories(folder());
 			try (var paths = Files.list(folder())) {
@@ -58,6 +62,15 @@ final class InfusionStationStore {
 	}
 
 	boolean save(InfusionBlock station) {
+		return save(station, false);
+	}
+
+	/** Skips the write when the table's file already holds this exact state. */
+	boolean saveIfChanged(InfusionBlock station) {
+		return save(station, true);
+	}
+
+	private boolean save(InfusionBlock station, boolean skipUnchanged) {
 		Path file = fileFor(station.getLocation());
 		boolean replaced = false;
 		try {
@@ -78,10 +91,14 @@ final class InfusionStationStore {
 				yaml.set("drops." + i + ".item", drop.item());
 				yaml.set("drops." + i + ".announcement", drop.announcement());
 			}
+			byte[] content = yaml.saveToString().getBytes(StandardCharsets.UTF_8);
+			if (skipUnchanged && synced.contains(file) && holds(file, content)) return true;
+			// Forgotten until this save is complete, so a failed one is written again by the next flush.
+			synced.remove(file);
 			Files.createDirectories(folder());
 			Path temporary = Files.createTempFile(folder(), "infusion-", ".tmp");
 			try {
-				ByteBuffer bytes = ByteBuffer.wrap(yaml.saveToString().getBytes(StandardCharsets.UTF_8));
+				ByteBuffer bytes = ByteBuffer.wrap(content);
 				try (FileChannel channel = FileChannel.open(temporary, StandardOpenOption.WRITE)) {
 					while (bytes.hasRemaining()) channel.write(bytes);
 					channel.force(true);
@@ -94,6 +111,7 @@ final class InfusionStationStore {
 			} finally {
 				Files.deleteIfExists(temporary);
 			}
+			synced.add(file);
 			return true;
 		} catch (IOException | IllegalArgumentException ex) {
 			GoldsmithLog.warn("Cannot save infusion table " + file.getFileName() + ": " + ex.getMessage());
@@ -102,9 +120,19 @@ final class InfusionStationStore {
 		}
 	}
 
-	boolean delete(InfusionBlock station) {
+	private static boolean holds(Path file, byte[] content) {
 		try {
-			Files.deleteIfExists(fileFor(station.getLocation()));
+			return Arrays.equals(content, Files.readAllBytes(file));
+		} catch (IOException missing) {
+			return false;
+		}
+	}
+
+	boolean delete(InfusionBlock station) {
+		Path file = fileFor(station.getLocation());
+		synced.remove(file);
+		try {
+			Files.deleteIfExists(file);
 			return true;
 		} catch (IOException ex) {
 			GoldsmithLog.warn("Cannot delete finished infusion table: " + ex.getMessage());

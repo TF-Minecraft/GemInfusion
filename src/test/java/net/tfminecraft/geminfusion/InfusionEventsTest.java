@@ -393,7 +393,12 @@ class InfusionEventsTest {
       assertEquals(1, station.pendingDrops.size());
       // Reload cancels the old delivery task; shutdown checkpoints the remainder.
       events.loadPersisted();
+      clearInvocations(store);
+      events.flush();
+      verify(store).saveIfChanged(station);
+      verify(store, never()).save(any());
       events.shutdown();
+      verify(store).save(station);
       verify(scheduler, times(2)).cancelTask(7);
       events.loadPersisted();
       when(store.save(any())).thenReturn(false);
