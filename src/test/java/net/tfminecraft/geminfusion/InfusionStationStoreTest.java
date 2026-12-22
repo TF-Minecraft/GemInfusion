@@ -211,13 +211,13 @@ class InfusionStationStoreTest {
     InfusionBlock table = station(2);
     Path file = store.fileFor(table.getLocation());
     assertTrue(store.saveIfChanged(table));
-    String saved = Files.readString(file);
-    // A marker no save would write shows whether the file was rewritten.
-    Files.writeString(file, "untouched");
+    // An old timestamp shows whether the file was rewritten.
+    var old = java.nio.file.attribute.FileTime.fromMillis(0);
+    Files.setLastModifiedTime(file, old);
     assertTrue(store.saveIfChanged(table));
-    assertEquals("untouched", Files.readString(file));
+    assertEquals(old, Files.getLastModifiedTime(file));
     assertTrue(store.save(table), "deposits, hits and drops always write");
-    assertEquals(saved, Files.readString(file));
+    assertNotEquals(old, Files.getLastModifiedTime(file));
 
     table.setInfustionHits(3);
     assertTrue(store.saveIfChanged(table));
@@ -244,9 +244,11 @@ class InfusionStationStoreTest {
       table.setInfustionHits(1);
       assertFalse(store.saveIfChanged(table));
     }
-    Files.writeString(file, "stale");
-    assertTrue(store.saveIfChanged(table));
     assertEquals(1, new InfusionStationStore().loadAll().getFirst().getInfusionHits());
+    var old = java.nio.file.attribute.FileTime.fromMillis(0);
+    Files.setLastModifiedTime(file, old);
+    assertTrue(store.saveIfChanged(table));
+    assertNotEquals(old, Files.getLastModifiedTime(file), "the failed save is written again");
 
     try (var channels = mockStatic(FileChannel.class, CALLS_REAL_METHODS);
         var log = mockStatic(GoldsmithLog.class)) {
@@ -255,8 +257,9 @@ class InfusionStationStoreTest {
       table.setInfustionHits(2);
       assertTrue(store.save(table));
     }
-    Files.writeString(file, "stale");
+    Files.setLastModifiedTime(file, old);
     assertTrue(store.saveIfChanged(table));
+    assertNotEquals(old, Files.getLastModifiedTime(file), "a save without its directory sync is written again");
     assertEquals(2, new InfusionStationStore().loadAll().getFirst().getInfusionHits());
   }
 
@@ -271,9 +274,13 @@ class InfusionStationStoreTest {
     Files.delete(file);
     assertTrue(store.saveIfChanged(table));
     assertTrue(Files.exists(file), "a file removed by hand is written again");
+    Files.writeString(file, "replaced by hand");
+    assertTrue(store.saveIfChanged(table));
     InfusionBlock restored = store.loadAll().getFirst();
-    Files.writeString(file, "stale");
+    var old = java.nio.file.attribute.FileTime.fromMillis(0);
+    Files.setLastModifiedTime(file, old);
     assertTrue(store.saveIfChanged(restored));
+    assertNotEquals(old, Files.getLastModifiedTime(file), "the first flush after loading writes");
     assertEquals(0, new InfusionStationStore().loadAll().getFirst().getInfusionHits());
   }
 }
