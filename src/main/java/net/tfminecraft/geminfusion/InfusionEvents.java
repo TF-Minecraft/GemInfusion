@@ -53,14 +53,15 @@ public class InfusionEvents implements Listener{
 		}
 	}
 
+	/** Minute retry of failed saves: deposits, hits and drops already save themselves. */
 	public void flush() {
-		for (InfusionBlock station : currentStations) store.save(station);
+		for (InfusionBlock station : currentStations) store.saveIfChanged(station);
 	}
 
 	public void shutdown() {
 		for (BukkitRunnable delivery : deliveries) delivery.cancel();
 		deliveries.clear();
-		flush();
+		for (InfusionBlock station : currentStations) store.save(station);
 	}
 
 	private boolean deposit(Player player, InfusionBlock station, Gemstone gem) {
