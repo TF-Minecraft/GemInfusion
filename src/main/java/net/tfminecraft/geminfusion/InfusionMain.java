@@ -82,12 +82,13 @@ public class InfusionMain extends JavaPlugin {
 
 	public void reloadConfigCommand() {
 		goldsmithStations.flush(true);
-		goldsmithStations.clear();
 		Texts.reload();
 		reloadConfig();
 		config = getConfig();
 		loader.loadConfig(config);
 		loadGoldsmithConfigs();
+		// Only now, so a reload that fails above keeps the benches it would otherwise delete on the next save.
+		goldsmithStations.clear();
 		goldsmithStations.loadPersisted();
 	}
 

@@ -110,11 +110,18 @@ class LifecycleCommandsTest {
   }
 
   @Test
-  void failedStartKeepsSavedBenchFiles() throws Exception {
+  void failedStartOrReloadKeepsSavedBenches() throws Exception {
     MockBukkit.createMockPlugin("TLibs");
     MockBukkit.createMockPlugin("MMOItems");
     MockBukkit.createMockPlugin("MythicLib");
     InfusionMain plugin = MockBukkit.load(InfusionMain.class);
+    GoldsmithStation station = new GoldsmithStation(server.addSimpleWorld("world").getBlockAt(4, 5, 6).getLocation());
+    plugin.getGoldsmithStations().put(station);
+    try (var texts = mockStatic(Texts.class)) {
+      texts.when(Texts::reload).thenThrow(new IllegalStateException("broken"));
+      assertThrows(IllegalStateException.class, plugin::reloadConfigCommand);
+    }
+    assertTrue(plugin.getGoldsmithStations().getStations().contains(station), "A failed reload keeps the benches");
     plugin.onDisable();
     java.nio.file.Path bench = GoldsmithStationStore.folder().toPath().resolve("world_1_2_3.json");
     java.nio.file.Files.createDirectories(bench.getParent());
