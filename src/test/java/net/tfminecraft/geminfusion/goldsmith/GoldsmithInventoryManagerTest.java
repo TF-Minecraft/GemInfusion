@@ -66,6 +66,10 @@ class GoldsmithInventoryManagerTest {
     return capture.getValue();
   }
 
+  List<String> lore(ItemStack item) {
+    return item.getItemMeta().getLore().stream().map(ChatColor::stripColor).toList();
+  }
+
   @Test
   void validIconsAreClonedDecoratedAndRemainingSlotsFilled() {
     project("ring", "minecraft.DIAMOND", "mAJOR", true);
@@ -86,19 +90,18 @@ class GoldsmithInventoryManagerTest {
     assertEquals(1, icon.getAmount());
     assertEquals(6, original.getAmount());
     assertEquals("Fancy ring", icon.getItemMeta().getDisplayName());
-    assertTrue(icon.getItemMeta().getLore().contains("§7Tier: §eMajor"));
-    assertTrue(icon.getItemMeta().getLore().contains("§7Requires §a1 §7infused gem"));
-    assertFalse(icon.getItemMeta().getLore().contains("§7Needs the exact gold mix and hits"));
+    // Other tests may have loaded the gold type, so take its display name from the loader.
+    String gold = ChatColor.stripColor("Requires 2 " + GoldsmithMaterialTypeLoader.display("gold"));
+    assertEquals(List.of("Tier: Major", gold, "Requires 1 infused gem"), lore(icon));
     assertEquals(
         "ring",
         icon.getItemMeta()
             .getPersistentDataContainer()
             .get(GoldsmithInventoryManager.projectKey(), PersistentDataType.STRING));
-    assertTrue(inv.getItem(1).getItemMeta().getLore().contains("§7Tier: §eGreater"));
-    assertTrue(inv.getItem(2).getItemMeta().getLore().contains("§7Tier: §eGreater"));
-    assertTrue(
-        inv.getItem(3).getItemMeta().getLore().stream().noneMatch(l -> l.startsWith("§7Tier")));
-    assertTrue(inv.getItem(3).getItemMeta().getLore().contains("§7Needs the exact gold mix and hits"));
+    assertTrue(lore(inv.getItem(1)).contains("Tier: Greater"));
+    assertTrue(lore(inv.getItem(2)).contains("Tier: Greater"));
+    assertEquals(List.of(gold, "Needs the exact gold mix and hits"), lore(inv.getItem(3)));
+    assertSame(inv, assertInstanceOf(GoldsmithInventoryManager.Menu.class, inv.getHolder()).getInventory());
     for (int slot = 4; slot < 27; slot++)
       assertEquals(Material.GRAY_STAINED_GLASS_PANE, inv.getItem(slot).getType());
   }

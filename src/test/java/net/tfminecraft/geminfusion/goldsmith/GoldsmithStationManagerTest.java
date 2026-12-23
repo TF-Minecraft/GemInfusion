@@ -6,6 +6,8 @@ import static org.mockito.Mockito.*;
 import java.util.*;
 import net.tfminecraft.geminfusion.*;
 import net.tfminecraft.tlibs.TLibs;
+import net.tfminecraft.tlibs.feedback.MessageType;
+import net.tfminecraft.tlibs.feedback.SentMessages;
 import net.tfminecraft.tlibs.objects.api.*;
 import net.tfminecraft.tlibs.objects.utils.IntCounter;
 import org.bukkit.*;
@@ -44,9 +46,11 @@ class GoldsmithStationManagerTest {
   InfusionMain previous;
   String oldStation;
   String oldTool;
+  SentMessages sent;
 
   @BeforeEach
   void setup() {
+    sent = SentMessages.record();
     server = MockBukkit.mock();
     world = server.addSimpleWorld("world");
     loc = new Location(world, 1, 2, 3);
@@ -93,6 +97,7 @@ class GoldsmithStationManagerTest {
 
   @AfterEach
   void cleanup() {
+    sent.close();
     menus.close();
     validator.close();
     materials.close();
@@ -117,6 +122,23 @@ class GoldsmithStationManagerTest {
 
   void branding(boolean value) {
     when(items.getChecker().checkItemWithPath(hand, "branding")).thenReturn(value);
+  }
+
+  List<String> texts() {
+    return sent.all().stream().map(one -> one.message().plain()).toList();
+  }
+
+  void notSkilled(int times) {
+    assertEquals(
+        Collections.nCopies(times, "You are not skilled enough to practise goldsmithing."), texts());
+  }
+
+  InventoryView menuView() {
+    InventoryView view = mock(InventoryView.class);
+    Inventory top = mock(Inventory.class);
+    when(view.getTopInventory()).thenReturn(top);
+    when(top.getHolder(false)).thenReturn(mock(GoldsmithInventoryManager.Menu.class));
+    return view;
   }
 
   @Test
@@ -162,7 +184,7 @@ class GoldsmithStationManagerTest {
         new PlayerInteractEvent(player, Action.RIGHT_CLICK_AIR, hand, null, BlockFace.UP));
     manager.onInteract(click(Action.PHYSICAL));
     manager.onInteract(click(Action.RIGHT_CLICK_BLOCK));
-    verify(player, never()).sendMessage(anyString());
+    sent.assertNothingSent();
     assertTrue(manager.getStations().isEmpty());
   }
 
@@ -174,7 +196,7 @@ class GoldsmithStationManagerTest {
     assertTrue(click.isCancelled());
     assertNotNull(manager.get(loc));
     verify(menus.constructed().getFirst()).openMenu(player);
-    verify(player).sendMessage(contains("No goldsmithing projects"));
+    sent.assertSent(player, MessageType.ERROR, "No goldsmithing projects are available. Contact staff.");
     manager.clear();
     when(menus.constructed().getFirst().openMenu(player)).thenReturn(2);
     manager.onInteract(click);
@@ -197,18 +219,18 @@ class GoldsmithStationManagerTest {
     manager.onInteract(right);
     manager.onInteract(right);
     assertTrue(right.isCancelled());
-    verify(player, times(1)).sendMessage(Permissions.NOT_SKILLED_GOLDSMITH);
+    notSkilled(1);
     manager.clear();
     branding(true);
     PlayerInteractEvent left = click(Action.LEFT_CLICK_BLOCK);
     manager.onInteract(left);
     manager.onInteract(left);
     assertTrue(left.isCancelled());
-    verify(player, times(2)).sendMessage(Permissions.NOT_SKILLED_GOLDSMITH);
+    notSkilled(2);
     manager.clear();
     branding(false);
     manager.onInteract(click(Action.LEFT_CLICK_BLOCK));
-    verify(player, times(2)).sendMessage(Permissions.NOT_SKILLED_GOLDSMITH);
+    notSkilled(2);
   }
 
   @Test
@@ -222,24 +244,23 @@ class GoldsmithStationManagerTest {
     counter.setCurrent(1);
     when(station.getTypes()).thenReturn(Map.of("gold", counter));
     manager.onInteract(click(Action.RIGHT_CLICK_BLOCK));
-    verify(player).sendMessage("§bGem§7: §e1/1");
-    verify(player).sendMessage("§7Hits done:");
-    verify(player).sendMessage("§7Total: §e0");
+    sent.assertSent(player, MessageType.LIST, "■ Gem: 1/1");
+    sent.assertSent(player, MessageType.LIST, "Hits done:");
+    sent.assertSent(player, MessageType.LIST, "■ Total: 0");
     // The mix and needed hits are for the player to work out; status must not reveal them.
     verify(station, never()).getRecipePercent();
     verify(station, never()).getHitPercent();
     verify(station, never()).getTotalHitNeeded();
     verify(station, never()).getDepositedByMaterial();
-    verify(player, never()).sendMessage(contains("Recipe"));
-    verify(player, never()).sendMessage(contains("SHIFT + RIGHT"));
+    assertTrue(texts().stream().noneMatch(text -> text.contains("Recipe") || text.contains("right-click")));
     reset();
     when(station.hasGem()).thenReturn(false);
     manager.onInteract(click(Action.RIGHT_CLICK_BLOCK));
-    verify(player).sendMessage("§bGem§7: §e0/1");
+    sent.assertSent(player, MessageType.LIST, "■ Gem: 0/1");
     reset();
     when(project.requiresGem()).thenReturn(false);
     manager.onInteract(click(Action.RIGHT_CLICK_BLOCK));
-    verify(player, times(3)).sendMessage("§7Project: Ring");
+    assertEquals(3, Collections.frequency(texts(), "Project: Ring"));
   }
 
   @Test
@@ -278,25 +299,23 @@ class GoldsmithStationManagerTest {
     when(station.getTotalHitCount()).thenReturn(6);
     List<String> expected =
         List.of(
-            "§7Project: Ring",
+            "Project: Ring",
             // Other tests may have loaded the gold type, so take its display name from the loader.
-            GoldsmithMaterialTypeLoader.display("gold") + "§7: §e4/4",
-            "§7Hits done:",
-            "§7Hit§7: §e4",
-            "§7Small Hit§7: §e2",
-            "§7Tinker§7: §e0",
-            "§7Total: §e6",
-            "§7Left-click branding to finish",
-            "§cSHIFT + LEFT CLICK with the branding tool to cancel the project!");
+            "■ " + ChatColor.stripColor(GoldsmithMaterialTypeLoader.display("gold")) + ": 4/4",
+            "Hits done:",
+            "■ Hit: 4",
+            "■ Small Hit: 2",
+            "■ Tinker: 0",
+            "■ Total: 6",
+            "Left-click with the branding tool to finish.",
+            "Shift + left-click with the branding tool to cancel the project.");
     // Sneaking or not, a mid-project branding right-click shows the same progress.
     for (boolean sneaking : List.of(false, true)) {
-      clearInvocations(player);
+      sent.clear();
       reset();
       when(player.isSneaking()).thenReturn(sneaking);
       manager.onInteract(click(Action.RIGHT_CLICK_BLOCK));
-      ArgumentCaptor<String> sent = ArgumentCaptor.forClass(String.class);
-      verify(player, atLeastOnce()).sendMessage(sent.capture());
-      assertEquals(expected, sent.getAllValues());
+      assertEquals(expected, texts());
     }
     verify(station, never()).getTotalHitNeeded();
     verify(station, never()).getHitPercent();
@@ -315,6 +334,14 @@ class GoldsmithStationManagerTest {
       assertEquals(
           feedback == GoldsmithFeedback.SUCCESS ? 2 : 3, hand.getAmount(), feedback.name());
     }
+    assertEquals(
+        List.of(
+            "Added gem | Gem: 1/1",
+            "This bench already has a gem",
+            "This project does not need a gem",
+            "This bench has no project. Right-click the table to choose one.",
+            "You need an infused gem for jewelry"),
+        texts());
   }
 
   @Test
@@ -338,6 +365,14 @@ class GoldsmithStationManagerTest {
       assertEquals(
           feedback == GoldsmithFeedback.SUCCESS ? 2 : 3, hand.getAmount(), feedback.name());
     }
+    String gold = ChatColor.stripColor(GoldsmithMaterialTypeLoader.display("gold"));
+    assertEquals(
+        List.of(
+            "Added Gold | " + gold + ": ",
+            "The piece already has enough of that material",
+            "This piece does not call for that material",
+            "This bench has no project. Right-click the table to choose one."),
+        texts());
     IntCounter counter = new IntCounter();
     counter.setNeeded(2);
     counter.setCurrent(1);
@@ -345,6 +380,7 @@ class GoldsmithStationManagerTest {
     reset();
     when(station.addMaterial(material, hand)).thenReturn(GoldsmithFeedback.SUCCESS);
     manager.onInteract(click(Action.RIGHT_CLICK_BLOCK));
+    sent.assertSent(player, MessageType.PROGRESS, "Added Gold | " + gold + ": 1/2");
     reset();
     when(inventory.getItemInMainHand()).thenReturn(null);
     manager.onInteract(click(Action.RIGHT_CLICK_BLOCK));
@@ -357,7 +393,7 @@ class GoldsmithStationManagerTest {
     GoldsmithHit hit = mock(GoldsmithHit.class);
     hits.when(() -> GoldsmithHitLoader.getByItem(hand)).thenReturn(hit);
     manager.onInteract(click(Action.LEFT_CLICK_BLOCK));
-    verify(player).sendMessage(contains("choose a project"));
+    sent.assertSent(player, MessageType.INFO, "Right-click the bench to choose a project.");
     reset();
     when(station.hasProject()).thenReturn(false);
     manager.onInteract(click(Action.LEFT_CLICK_BLOCK));
@@ -367,14 +403,21 @@ class GoldsmithStationManagerTest {
       when(station.hit(hit)).thenReturn(feedback);
       manager.onInteract(click(Action.LEFT_CLICK_BLOCK));
     }
-    verify(player).sendMessage("§cYou have to add all the gold before working");
+    sent.assertSent(player, MessageType.PROGRESS, "Hits: 0");
+    sent.assertSent(player, MessageType.DENIED, "You cannot work the piece with that tool");
+    sent.assertSent(player, MessageType.DENIED, "You have to add all the gold before working");
+    reset();
+    when(project.requiresGem()).thenReturn(true);
+    when(station.hit(hit)).thenReturn(GoldsmithFeedback.LACKING_ITEMS);
+    manager.onInteract(click(Action.LEFT_CLICK_BLOCK));
+    sent.assertSent(player, MessageType.DENIED, "You have to add all the gold and the gem before working");
     reset();
     when(station.hit(hit)).thenReturn(GoldsmithFeedback.SUCCESS);
     manager.onInteract(click(Action.LEFT_CLICK_BLOCK));
     manager.onInteract(click(Action.LEFT_CLICK_BLOCK));
-    verify(station, times(GoldsmithFeedback.values().length + 1)).hit(hit);
+    verify(station, times(GoldsmithFeedback.values().length + 2)).hit(hit);
     // Working a piece gives no advice beyond the hit count; only the finish shows percents.
-    verify(player, never()).sendMessage(contains("worked this piece"));
+    assertTrue(texts().stream().noneMatch(text -> text.contains("%")));
   }
 
   @Test
@@ -388,6 +431,7 @@ class GoldsmithStationManagerTest {
     manager.onInteract(click(Action.LEFT_CLICK_BLOCK));
     assertNull(manager.get(loc));
     verify(inventory).addItem(refund);
+    sent.assertSent(player, MessageType.INFO, "Project cancelled.");
     assertEquals(1, world.getEntitiesByClass(org.bukkit.entity.Item.class).size());
   }
 
@@ -404,18 +448,16 @@ class GoldsmithStationManagerTest {
     assertNull(manager.get(loc));
     verify(station).cancel();
     verify(inventory, never()).addItem(any(ItemStack.class));
-    verify(player).sendTitle(eq("§cThe piece was ruined"), contains("Ring"), eq(5), eq(40), eq(10));
-    verify(player).sendMessage("§7Recipe: §e50%");
-    verify(player).sendMessage("§7Hits: §e75%");
-    verify(player).sendMessage("§7Total: §e50%");
+    assertEquals(List.of("The piece was ruined", "Recipe: 50%", "Hits: 75%", "Total: 50%"), texts());
+    sent.assertSent(player, MessageType.ERROR, "The piece was ruined");
     // Hits with unneeded tools leave the hit percent at 100, but still show as short of it.
     when(station.getRecipePercent()).thenReturn(100.0);
     when(station.getHitPercent()).thenReturn(100.0);
     when(station.getTotalHitCount()).thenReturn(5);
     reset();
     manager.onInteract(click(Action.LEFT_CLICK_BLOCK));
-    verify(player).sendMessage("§7Hits: §e80%");
-    verify(player).sendMessage("§7Total: §e80%");
+    sent.assertSent(player, MessageType.INFO, "Hits: 80%");
+    sent.assertSent(player, MessageType.INFO, "Total: 80%");
   }
 
   @Test
@@ -429,19 +471,20 @@ class GoldsmithStationManagerTest {
       manager.onInteract(click(Action.LEFT_CLICK_BLOCK));
       assertSame(station, manager.get(loc));
     }
-    verify(player).sendMessage("§cYou have to add all the gold before finishing");
+    assertEquals(
+        List.of("You have to add all the gold before finishing", "You need an infused gem for jewelry"), texts());
     reset();
     when(project.requiresGem()).thenReturn(true);
     when(station.canFinish()).thenReturn(GoldsmithFeedback.LACKING_ITEMS);
     manager.onInteract(click(Action.LEFT_CLICK_BLOCK));
-    verify(player).sendMessage("§cYou have to add all the gold and the gem before finishing");
+    sent.assertSent(player, MessageType.DENIED, "You have to add all the gold and the gem before finishing");
     try (var output = mockStatic(JewelryOutput.class)) {
       reset();
       when(station.canFinish()).thenReturn(GoldsmithFeedback.SUCCESS);
       manager.onInteract(click(Action.LEFT_CLICK_BLOCK));
       assertSame(station, manager.get(loc));
       verify(station, never()).cancel();
-      verify(player).sendMessage(contains("Could not create"));
+      sent.assertSent(player, MessageType.ERROR, "Could not create that item. Contact staff.");
     }
   }
 
@@ -464,10 +507,12 @@ class GoldsmithStationManagerTest {
       }
       assertEquals(2, world.getEntitiesByClass(org.bukkit.entity.Item.class).size());
       verify(station, times(2)).cancel();
-      verify(player).sendMessage("§7Quality: Fine");
-      verify(player).sendMessage("§7Stat carry: §e60%");
+      List<String> keyLines = List.of("You made a Ring", "Recipe: 90%", "Hits: 80%", "Total: 80%");
+      List<String> expected = new ArrayList<>(keyLines);
+      expected.addAll(keyLines);
       // The craft roll is never shown.
-      verify(player, never()).sendMessage(contains("roll"));
+      expected.addAll(List.of("Quality: Fine", "Stat carry: 60%"));
+      assertEquals(expected, texts());
     }
   }
 
@@ -528,9 +573,8 @@ class GoldsmithStationManagerTest {
     manager.remove(loc);
     assertNotNull(manager.get(other.getLocation()));
     InventoryClickEvent event = mock(InventoryClickEvent.class);
-    InventoryView view = mock(InventoryView.class);
+    InventoryView view = menuView();
     when(event.getView()).thenReturn(view);
-    when(view.getTitle()).thenReturn(GoldsmithInventoryManager.TITLE);
     ItemStack icon = new ItemStack(Material.DIAMOND);
     var meta = icon.getItemMeta();
     meta.getPersistentDataContainer()
@@ -544,7 +588,7 @@ class GoldsmithStationManagerTest {
       projects.when(() -> JewelryProjectLoader.getByString("ring")).thenReturn(project);
       when(event.getWhoClicked()).thenReturn(player);
       manager.onMenuClick(event);
-      verify(player).sendMessage(contains("no longer available"));
+      sent.assertSent(player, MessageType.ERROR, "That bench is no longer available.");
       when(event.getWhoClicked()).thenReturn(second);
       manager.onMenuClick(event);
       assertSame(project, manager.get(other.getLocation()).getProject());
@@ -566,20 +610,24 @@ class GoldsmithStationManagerTest {
   }
 
   @Test
-  void menuSelectionRequiresMatchingTitlePermissionMetadataProjectAndBench() {
+  void menuSelectionRequiresTheMenuPermissionMetadataProjectAndBench() {
     InventoryClickEvent event = mock(InventoryClickEvent.class);
-    InventoryView view = mock(InventoryView.class);
-    when(event.getView()).thenReturn(view);
-    when(view.getTitle()).thenReturn("other");
+    // Another inventory with the same title is not the menu.
+    InventoryView other = mock(InventoryView.class);
+    when(other.getTitle()).thenReturn("Goldsmithing");
+    when(other.getTopInventory()).thenReturn(mock(Inventory.class));
+    when(event.getView()).thenReturn(other);
     manager.onMenuClick(event);
     verify(event, never()).setCancelled(true);
-    when(view.getTitle()).thenReturn(GoldsmithInventoryManager.TITLE);
+    InventoryView view = menuView();
+    when(event.getView()).thenReturn(view);
     manager.onMenuClick(event);
     verify(event).setCancelled(true);
     when(event.getWhoClicked()).thenReturn(player);
     perms.when(() -> Permissions.canUseGoldsmith(player)).thenReturn(false);
     manager.onMenuClick(event);
     verify(player).closeInventory();
+    notSkilled(1);
     perms.when(() -> Permissions.canUseGoldsmith(player)).thenReturn(true);
     manager.onMenuClick(event);
     ItemStack withoutMeta = mock(ItemStack.class);
@@ -601,17 +649,20 @@ class GoldsmithStationManagerTest {
       manager.onMenuClick(event);
       projects.when(() -> JewelryProjectLoader.getByString("ring")).thenReturn(project);
       manager.onMenuClick(event);
-      verify(player).sendMessage(contains("no longer available"));
+      sent.assertSent(player, MessageType.ERROR, "That bench is no longer available.");
       manager.onInteract(click(Action.RIGHT_CLICK_BLOCK));
       GoldsmithStation actual = manager.get(loc);
       actual.setProject(project);
       manager.onMenuClick(event);
-      verify(player).sendMessage(contains("already has a project"));
+      sent.assertSent(
+          player,
+          MessageType.ERROR,
+          "This bench already has a project. Shift + left-click with the branding tool to cancel it first.");
       manager.clear();
       manager.onInteract(click(Action.RIGHT_CLICK_BLOCK));
       manager.onMenuClick(event);
       assertSame(project, manager.get(loc).getProject());
-      verify(player).sendMessage(contains("Selected"));
+      sent.assertSent(player, MessageType.SUCCESS, "Selected Ring as the current goldsmithing project.");
     }
   }
 }

@@ -24,7 +24,9 @@ import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
 
 import net.tfminecraft.geminfusion.Permissions;
+import net.tfminecraft.geminfusion.Texts;
 import net.tfminecraft.tlibs.TLibs;
+import net.tfminecraft.tlibs.feedback.Arg;
 import net.tfminecraft.tlibs.objects.utils.IntCounter;
 
 public class GoldsmithStationManager implements Listener {
@@ -129,7 +131,7 @@ public class GoldsmithStationManager implements Listener {
 			e.setCancelled(true);
 			if (!Permissions.canUseGoldsmith(player)) {
 				if (!onCooldown(player)) {
-					player.sendMessage(Permissions.NOT_SKILLED_GOLDSMITH);
+					Texts.send(player, "goldsmithing.not-skilled");
 					markCooldown(player);
 				}
 				return;
@@ -145,7 +147,7 @@ public class GoldsmithStationManager implements Listener {
 		e.setCancelled(true);
 		if (!Permissions.canUseGoldsmith(player)) {
 			if (!onCooldown(player)) {
-				player.sendMessage(Permissions.NOT_SKILLED_GOLDSMITH);
+				Texts.send(player, "goldsmithing.not-skilled");
 				markCooldown(player);
 			}
 			return;
@@ -154,15 +156,13 @@ public class GoldsmithStationManager implements Listener {
 		handleLeftClick(e);
 	}
 
-	// Keep the existing legacy text representation, formatting, and exact-string comparisons.
-	@SuppressWarnings("deprecation")
 	@EventHandler
 	public void onMenuClick(InventoryClickEvent e) {
-		if (!e.getView().getTitle().equals(GoldsmithInventoryManager.TITLE)) return;
+		if (!(e.getView().getTopInventory().getHolder(false) instanceof GoldsmithInventoryManager.Menu)) return;
 		e.setCancelled(true);
 		if (!(e.getWhoClicked() instanceof Player p)) return;
 		if (!Permissions.canUseGoldsmith(p)) {
-			p.sendMessage(Permissions.NOT_SKILLED_GOLDSMITH);
+			Texts.send(p, "goldsmithing.not-skilled");
 			p.closeInventory();
 			return;
 		}
@@ -177,12 +177,12 @@ public class GoldsmithStationManager implements Listener {
 
 		GoldsmithStation station = openMenu.get(p.getUniqueId());
 		if (station == null) {
-			p.sendMessage("§cThat bench is no longer available.");
+			Texts.send(p, "goldsmithing.bench-gone");
 			p.closeInventory();
 			return;
 		}
 		if (station.hasProject()) {
-			p.sendMessage("§cThis bench already has a project. SHIFT + LEFT CLICK with the branding tool to cancel first.");
+			Texts.send(p, "goldsmithing.bench-has-project");
 			p.closeInventory();
 			return;
 		}
@@ -190,7 +190,7 @@ public class GoldsmithStationManager implements Listener {
 		markDirty();
 		openMenu.remove(p.getUniqueId());
 		p.closeInventory();
-		p.sendMessage("§aSelected " + project.getName() + " §aas the current goldsmithing project");
+		Texts.send(p, "goldsmithing.selected", Arg.trusted("project", project.getName()));
 		p.playSound(p.getLocation(), Sound.BLOCK_ANVIL_PLACE, 0.8f, 2f);
 	}
 
@@ -210,8 +210,6 @@ public class GoldsmithStationManager implements Listener {
 		}
 	}
 
-	// Keep the existing legacy text representation, formatting, and exact-string comparisons.
-	@SuppressWarnings("deprecation")
 	private void handleRightClick(PlayerInteractEvent e) {
 		Player p = e.getPlayer();
 		ItemStack hand = p.getInventory().getItemInMainHand();
@@ -223,7 +221,7 @@ public class GoldsmithStationManager implements Listener {
 			openMenu.put(p.getUniqueId(), station);
 			int projectCount = menus.openMenu(p);
 			if (projectCount == 0) {
-				p.sendMessage("§cNo goldsmithing projects are available. Contact staff.");
+				Texts.send(p, "goldsmithing.no-projects");
 			}
 			return;
 		}
@@ -242,24 +240,24 @@ public class GoldsmithStationManager implements Listener {
 				case SUCCESS:
 					consumeOne(p);
 					markDirty();
-					p.sendTitle("§aAdded gem", "§7Gem §e1/1", 5, 20, 5);
+					Texts.send(p, "goldsmithing.gem-added");
 					playWorkFx(existing.getLoc(), Material.GOLD_BLOCK);
 					p.getWorld().playSound(existing.getLoc(), Sound.ITEM_AXE_WAX_OFF, 0.7f, 2f);
 					break;
 				case CAPACITY:
-					p.sendMessage("§cThis bench already has a gem");
+					Texts.send(p, "goldsmithing.gem-full");
 					p.playSound(p.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, 1f, 0.5f);
 					break;
 				case NOT_INFUSED:
-					p.sendMessage("§cYou need an infused gem for jewelry.");
+					Texts.send(p, "goldsmithing.gem-not-infused");
 					p.playSound(p.getLocation(), Sound.ENTITY_VILLAGER_NO, 1f, 1f);
 					break;
 				case WRONG_TYPE:
-					p.sendMessage("§cThis project does not need a gem");
+					Texts.send(p, "goldsmithing.gem-not-needed");
 					p.playSound(p.getLocation(), Sound.ENTITY_VILLAGER_NO, 1f, 1f);
 					break;
 				case NO_PROJECT:
-					p.sendMessage("§cThis bench has no project. Right-click the table to choose one.");
+					Texts.send(p, "goldsmithing.no-project");
 					break;
 				default:
 					break;
@@ -278,33 +276,32 @@ public class GoldsmithStationManager implements Listener {
 				markDirty();
 				IntCounter bucket = existing.getTypes().get(material.getType());
 				String progress = bucket == null ? "" : bucket.getCurrent() + "/" + bucket.getNeeded();
-				p.sendTitle("§aAdded " + material.getName(), GoldsmithMaterialTypeLoader.display(material.getType()) + " §e" + progress, 5, 20, 5);
+				Texts.send(p, "goldsmithing.material-added", Arg.trusted("item", material.getName()),
+						Arg.trusted("material", GoldsmithMaterialTypeLoader.display(material.getType())), Arg.text("progress", progress));
 				playWorkFx(existing.getLoc(), Material.GOLD_BLOCK);
 				p.getWorld().playSound(existing.getLoc(), Sound.ITEM_AXE_WAX_OFF, 0.7f, 2f);
 				break;
 			case CAPACITY:
-				p.sendMessage("§cThe piece already has enough of that material");
+				Texts.send(p, "goldsmithing.material-full");
 				p.playSound(p.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, 1f, 0.5f);
 				break;
 			case WRONG_TYPE:
-				p.sendMessage("§cThis piece does not call for that material");
+				Texts.send(p, "goldsmithing.material-not-needed");
 				p.playSound(p.getLocation(), Sound.ENTITY_VILLAGER_NO, 1f, 1f);
 				break;
 			case NO_PROJECT:
-				p.sendMessage("§cThis bench has no project. Right-click the table to choose one.");
+				Texts.send(p, "goldsmithing.no-project");
 				break;
 			default:
 				break;
 		}
 	}
 
-	// Keep the existing legacy text representation, formatting, and exact-string comparisons.
-	@SuppressWarnings("deprecation")
 	private void handleLeftClick(PlayerInteractEvent e) {
 		Player p = e.getPlayer();
 		GoldsmithStation station = get(e.getClickedBlock().getLocation());
 		if (station == null || !station.hasProject()) {
-			p.sendMessage("§7Right-click the bench to choose a project.");
+			Texts.send(p, "goldsmithing.choose-project");
 			markCooldown(p);
 			return;
 		}
@@ -316,13 +313,14 @@ public class GoldsmithStationManager implements Listener {
 				List<ItemStack> refund = station.cancel();
 				remove(station.getLoc());
 				giveOrDrop(p, refund);
-				p.sendMessage("§cProject cancelled");
+				Texts.send(p, "goldsmithing.cancelled");
 				p.getWorld().playSound(station.getLoc(), Sound.ITEM_SHIELD_BREAK, 0.4f, 1f);
 				return;
 			}
 			GoldsmithFeedback finish = station.canFinish();
 			if (finish == GoldsmithFeedback.LACKING_ITEMS) {
-				p.sendMessage(lackingItemsMessage(station, "finishing"));
+				Texts.send(p, station.getProject().requiresGem()
+						? "goldsmithing.gem-or-gold-missing-to-finish" : "goldsmithing.gold-missing-to-finish");
 				p.playSound(p.getLocation(), Sound.ENTITY_VILLAGER_NO, 1f, 1f);
 				return;
 			}
@@ -331,7 +329,7 @@ public class GoldsmithStationManager implements Listener {
 				return;
 			}
 			if (finish == GoldsmithFeedback.NOT_INFUSED) {
-				p.sendMessage("§cYou need an infused gem for jewelry.");
+				Texts.send(p, "goldsmithing.gem-not-infused");
 				p.playSound(p.getLocation(), Sound.ENTITY_VILLAGER_NO, 1f, 1f);
 				return;
 			}
@@ -345,17 +343,18 @@ public class GoldsmithStationManager implements Listener {
 		GoldsmithFeedback feedback = station.hit(hit);
 		switch (feedback) {
 			case SUCCESS:
-				p.sendTitle("§7Hits §e" + station.getTotalHitCount(), "", 5, 20, 5);
+				Texts.send(p, "goldsmithing.worked", Arg.text("hits", station.getTotalHitCount()));
 				playWorkFx(station.getLoc(), Material.GOLD_BLOCK);
 				p.getWorld().playSound(station.getLoc(), Sound.BLOCK_ANVIL_USE, 0.4f, 1f);
 				markDirty();
 				break;
 			case LACKING_ITEMS:
-				p.sendMessage(lackingItemsMessage(station, "working"));
+				Texts.send(p, station.getProject().requiresGem()
+						? "goldsmithing.gem-or-gold-missing-to-work" : "goldsmithing.gold-missing-to-work");
 				p.playSound(p.getLocation(), Sound.ENTITY_VILLAGER_NO, 1f, 1f);
 				break;
 			case WRONG_TYPE:
-				p.sendMessage("§cYou cannot work the piece with that tool");
+				Texts.send(p, "goldsmithing.wrong-tool");
 				p.playSound(p.getLocation(), Sound.ENTITY_VILLAGER_NO, 1f, 1f);
 				break;
 			default:
@@ -364,18 +363,19 @@ public class GoldsmithStationManager implements Listener {
 	}
 
 	private void sendStatus(Player p, GoldsmithStation station) {
-		p.sendMessage("§7Project: " + station.getProject().getName());
+		Texts.send(p, "status.project", Arg.trusted("project", station.getProject().getName()));
 		for (Map.Entry<String, IntCounter> e : station.getTypes().entrySet()) {
 			IntCounter c = e.getValue();
-			p.sendMessage(GoldsmithMaterialTypeLoader.display(e.getKey()) + "§7: §e" + c.getCurrent() + "/" + c.getNeeded());
+			Texts.send(p, "status.material", Arg.trusted("material", GoldsmithMaterialTypeLoader.display(e.getKey())),
+					Arg.text("current", c.getCurrent()), Arg.text("needed", c.getNeeded()));
 		}
 		if (station.getProject().requiresGem()) {
-			p.sendMessage("§bGem§7: §e" + (station.hasGem() ? "1/1" : "0/1"));
+			Texts.send(p, "status.gem", Arg.text("current", station.hasGem() ? 1 : 0));
 		}
 		sendHitsDone(p, station);
 		// Players have to find the mix and hits themselves, so only the finished piece shows its percents.
-		p.sendMessage("§7Left-click branding to finish");
-		p.sendMessage("§cSHIFT + LEFT CLICK with the branding tool to cancel the project!");
+		Texts.send(p, "status.how-to-finish");
+		Texts.send(p, "status.how-to-cancel");
 	}
 
 	/** Lists every goldsmith tool with the hits done so far. Needed counts stay hidden, so this spoils nothing. */
@@ -385,19 +385,17 @@ public class GoldsmithStationManager implements Listener {
 		for (Map.Entry<GoldsmithHit, IntCounter> e : station.getHits().entrySet()) {
 			done.merge(e.getKey().getId(), e.getValue().getCurrent(), Integer::sum);
 		}
-		p.sendMessage("§7Hits done:");
+		Texts.send(p, "status.hits");
 		for (GoldsmithHit hit : GoldsmithHitLoader.get().values()) {
-			p.sendMessage(hit.getName() + "§7: §e" + done.getOrDefault(hit.getId(), 0));
+			Texts.send(p, "status.tool", Arg.trusted("tool", hit.getName()), Arg.text("hits", done.getOrDefault(hit.getId(), 0)));
 		}
-		p.sendMessage("§7Total: §e" + station.getTotalHitCount());
+		Texts.send(p, "status.total", Arg.text("hits", station.getTotalHitCount()));
 	}
 
-	// Keep the existing legacy text representation, formatting, and exact-string comparisons.
-	@SuppressWarnings("deprecation")
 	private void completeCraft(Player p, GoldsmithStation station) {
 		JewelryCraftResult result = JewelryOutput.build(station, p);
 		if (result == null) {
-			p.sendMessage("§cCould not create that item. Contact an administrator.");
+			Texts.sendAlways(p, "goldsmithing.not-created");
 			p.playSound(p.getLocation(), Sound.ENTITY_VILLAGER_NO, 1f, 1f);
 			return;
 		}
@@ -405,23 +403,21 @@ public class GoldsmithStationManager implements Listener {
 		drop.getWorld().dropItemNaturally(drop, result.getItem());
 		drop.getWorld().playSound(drop, Sound.ENTITY_PLAYER_LEVELUP, 1f, 1f);
 		drop.getWorld().playSound(drop, Sound.BLOCK_ANVIL_PLACE, 1f, 1f);
-		p.sendTitle("§aYou made a " + station.getProject().getName(), "", 5, 40, 10);
-		p.sendMessage("§7Recipe: §e" + Math.round(result.getRecipePercent()) + "%");
-		p.sendMessage("§7Hits: §e" + Math.round(result.getHitPercent()) + "%");
-		p.sendMessage("§7Total: §e" + Math.round(result.getFinishedTotal()) + "%");
+		Texts.send(p, "result.made", Arg.trusted("project", station.getProject().getName()));
+		Texts.send(p, "result.recipe", percent(result.getRecipePercent()));
+		Texts.send(p, "result.hits", percent(result.getHitPercent()));
+		Texts.send(p, "result.total", percent(result.getFinishedTotal()));
 		if (result.getQuality() != null) {
-			p.sendMessage("§7Quality: " + result.getQuality().getName());
+			Texts.send(p, "result.quality", Arg.trusted("quality", result.getQuality().getName()));
 		}
 		if (station.getProject().requiresGem()) {
-			p.sendMessage("§7Stat carry: §e" + Math.round(result.getStatCarryPercent()) + "%");
+			Texts.send(p, "result.stat-carry", percent(result.getStatCarryPercent()));
 		}
 		station.cancel();
 		remove(station.getLoc());
 	}
 
 	/** A gem-free piece short of a perfect mix or hits is ruined: the gold is lost and only its percents are shown. */
-	// Keep the existing legacy text representation, formatting, and exact-string comparisons.
-	@SuppressWarnings("deprecation")
 	private void ruinCraft(Player p, GoldsmithStation station) {
 		double recipe = station.getRecipePercent();
 		double hits = station.getHitPercent();
@@ -429,18 +425,17 @@ public class GoldsmithStationManager implements Listener {
 		int total = station.getTotalHitCount();
 		// Hits with tools the piece does not need leave the percent at 100, so count them against it.
 		if (total > needed) hits = Math.min(hits, Math.floor(100.0 * needed / total));
-		p.sendTitle("§cThe piece was ruined", "§7" + station.getProject().getName() + " §7needs the exact gold mix and hits", 5, 40, 10);
-		p.sendMessage("§7Recipe: §e" + Math.round(recipe) + "%");
-		p.sendMessage("§7Hits: §e" + Math.round(hits) + "%");
-		p.sendMessage("§7Total: §e" + Math.round(Math.min(recipe, hits)) + "%");
+		Texts.send(p, "result.ruined", Arg.trusted("project", station.getProject().getName()));
+		Texts.send(p, "result.recipe", percent(recipe));
+		Texts.send(p, "result.hits", percent(hits));
+		Texts.send(p, "result.total", percent(Math.min(recipe, hits)));
 		p.getWorld().playSound(station.getLoc(), Sound.ENTITY_ITEM_BREAK, 1f, 0.8f);
 		station.cancel();
 		remove(station.getLoc());
 	}
 
-	private static String lackingItemsMessage(GoldsmithStation station, String action) {
-		String gem = station.getProject().requiresGem() ? " and the gem" : "";
-		return "§cYou have to add all the gold" + gem + " before " + action;
+	private static Arg percent(double value) {
+		return Arg.text("percent", Math.round(value));
 	}
 
 	private boolean isBranding(ItemStack item) {

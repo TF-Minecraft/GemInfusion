@@ -1,9 +1,9 @@
 package net.tfminecraft.geminfusion;
 
 import java.io.File;
+import java.util.List;
 
 import org.bukkit.Bukkit;
-import org.bukkit.ChatColor;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -18,6 +18,7 @@ import net.tfminecraft.geminfusion.goldsmith.GoldsmithStationManager;
 import net.tfminecraft.geminfusion.goldsmith.JewelryProjectLoader;
 import net.tfminecraft.geminfusion.goldsmith.ProjectTierLoader;
 import net.tfminecraft.geminfusion.goldsmith.QualityLoader;
+import net.tfminecraft.tlibs.feedback.Arg;
 
 public class InfusionMain extends JavaPlugin {
 	public static InfusionMain plugin;
@@ -35,11 +36,14 @@ public class InfusionMain extends JavaPlugin {
 	private final ProjectTierLoader projectTiers = new ProjectTierLoader();
 	private final QualityLoader qualities = new QualityLoader();
 	private final JewelryProjectLoader jewelryProjects = new JewelryProjectLoader();
+	private boolean benchesLoaded;
 
 	@Override
 	public void onEnable() {
 		plugin = this;
+		benchesLoaded = false;
 
+		Texts.load(this);
 		saveDefaultConfig();
 		createGoldsmithFiles();
 		reloadConfig();
@@ -57,6 +61,7 @@ public class InfusionMain extends JavaPlugin {
 		getCommand(commands.cmd1).setExecutor(commands);
 		getCommand(commands.cmd1).setTabCompleter(commands);
 		goldsmithStations.loadPersisted();
+		benchesLoaded = true;
 		getServer().getScheduler().runTaskTimer(this, () -> {
 			events.flush();
 			goldsmithStations.flush(false);
@@ -67,7 +72,8 @@ public class InfusionMain extends JavaPlugin {
 	@Override
 	public void onDisable() {
 		events.shutdown();
-		goldsmithStations.flush(true);
+		// Saving deletes the files of benches it does not know, so a failed start must not save.
+		if (benchesLoaded) goldsmithStations.flush(true);
 	}
 
 	public GoldsmithStationManager getGoldsmithStations() {
@@ -76,21 +82,25 @@ public class InfusionMain extends JavaPlugin {
 
 	public void reloadConfigCommand() {
 		goldsmithStations.flush(true);
-		goldsmithStations.clear();
+		Texts.reload();
 		reloadConfig();
 		config = getConfig();
 		loader.loadConfig(config);
 		loadGoldsmithConfigs();
+		// Only now, so a reload that fails above keeps the benches it would otherwise delete on the next save.
+		goldsmithStations.clear();
 		goldsmithStations.loadPersisted();
 	}
 
-	// Keep the existing legacy text representation, formatting, and exact-string comparisons.
-	@SuppressWarnings("deprecation")
 	public void reloadConfigPCommand(Player p) {
-		p.sendMessage(ChatColor.GREEN + "[GemInfusion]" + ChatColor.YELLOW + " Reloading plugin...");
+		Texts.send(p, "reload.started");
 		reloadConfigCommand();
-		p.sendMessage(ChatColor.GREEN + "[GemInfusion]" + ChatColor.YELLOW + " Reloading complete!");
-		p.sendMessage(ChatColor.GRAY + "Goldsmithing projects: " + JewelryProjectLoader.get().size());
+		Texts.send(p, "reload.done");
+		Texts.send(p, "reload.projects", Arg.text("count", JewelryProjectLoader.get().size()));
+		List<String> problems = Texts.problems();
+		if (problems.isEmpty()) return;
+		Texts.send(p, "reload.problems", Arg.text("count", problems.size()));
+		for (String problem : problems) Texts.send(p, "reload.problem", Arg.text("problem", problem));
 	}
 
 	private void loadGoldsmithConfigs() {

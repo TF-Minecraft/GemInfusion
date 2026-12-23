@@ -17,6 +17,7 @@ import net.tfminecraft.geminfusion.goldsmith.GoldsmithStation;
 import net.tfminecraft.geminfusion.goldsmith.GoldsmithStationManager;
 import net.tfminecraft.geminfusion.goldsmith.JewelryProject;
 import net.tfminecraft.geminfusion.goldsmith.JewelryProjectLoader;
+import net.tfminecraft.tlibs.feedback.Arg;
 
 public class CommandManager implements CommandExecutor, TabCompleter {
 
@@ -28,8 +29,7 @@ public class CommandManager implements CommandExecutor, TabCompleter {
 		if (!cmd.getName().equalsIgnoreCase(cmd1)) return false;
 
 		if (args.length == 0) {
-			sender.sendMessage("§e/geminfusion reload");
-			sender.sendMessage("§e/geminfusion select <projectId>");
+			sendHelp(sender);
 			return true;
 		}
 
@@ -46,46 +46,50 @@ public class CommandManager implements CommandExecutor, TabCompleter {
 		if (args[0].equalsIgnoreCase("select")) {
 			if (!Permissions.requireAdmin(sender)) return true;
 			if (!(sender instanceof Player p)) {
-				sender.sendMessage("§cOnly players can select a project on a bench.");
+				Texts.send(sender, "command.players-only");
 				return true;
 			}
 			if (!Permissions.requireUseGoldsmith(p)) return true;
 			if (args.length < 2) {
-				p.sendMessage("§cUsage: /geminfusion select <projectId>");
+				Texts.send(p, "command.select-usage");
 				return true;
 			}
 			handleSelect(p, args[1]);
 			return true;
 		}
 
-		sender.sendMessage("§e/geminfusion reload");
-		sender.sendMessage("§e/geminfusion select <projectId>");
+		sendHelp(sender);
 		return true;
+	}
+
+	private static void sendHelp(CommandSender sender) {
+		Texts.send(sender, "command.help-reload");
+		Texts.send(sender, "command.help-select");
 	}
 
 	private void handleSelect(Player p, String projectId) {
 		JewelryProject project = JewelryProjectLoader.getByString(projectId);
 		if (project == null) {
-			p.sendMessage("§cUnknown project '" + projectId + "'.");
+			Texts.send(p, "command.unknown-project", Arg.text("project", projectId));
 			return;
 		}
 
 		Block target = p.getTargetBlockExact(6);
 		GoldsmithStationManager stations = InfusionMain.plugin.getGoldsmithStations();
 		if (target == null || !stations.isGoldsmithStation(target)) {
-			p.sendMessage("§cLook at a goldsmithing table within 6 blocks.");
+			Texts.send(p, "command.no-bench-in-sight");
 			return;
 		}
 
 		GoldsmithStation station = stations.getOrCreate(target.getLocation());
 		if (station.hasProject()) {
-			p.sendMessage("§cThis bench already has a project. SHIFT + LEFT CLICK with the branding tool to cancel first.");
+			Texts.send(p, "goldsmithing.bench-has-project");
 			return;
 		}
 
 		station.setProject(project);
 		stations.markDirty();
-		p.sendMessage("§aSelected " + project.getName() + " §aas the current goldsmithing project");
+		Texts.send(p, "goldsmithing.selected", Arg.trusted("project", project.getName()));
 		p.playSound(p.getLocation(), Sound.BLOCK_ANVIL_PLACE, 0.8f, 2f);
 	}
 
