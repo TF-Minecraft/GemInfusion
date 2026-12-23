@@ -36,10 +36,12 @@ public class InfusionMain extends JavaPlugin {
 	private final ProjectTierLoader projectTiers = new ProjectTierLoader();
 	private final QualityLoader qualities = new QualityLoader();
 	private final JewelryProjectLoader jewelryProjects = new JewelryProjectLoader();
+	private boolean benchesLoaded;
 
 	@Override
 	public void onEnable() {
 		plugin = this;
+		benchesLoaded = false;
 
 		Texts.load(this);
 		saveDefaultConfig();
@@ -59,6 +61,7 @@ public class InfusionMain extends JavaPlugin {
 		getCommand(commands.cmd1).setExecutor(commands);
 		getCommand(commands.cmd1).setTabCompleter(commands);
 		goldsmithStations.loadPersisted();
+		benchesLoaded = true;
 		getServer().getScheduler().runTaskTimer(this, () -> {
 			events.flush();
 			goldsmithStations.flush(false);
@@ -69,7 +72,8 @@ public class InfusionMain extends JavaPlugin {
 	@Override
 	public void onDisable() {
 		events.shutdown();
-		goldsmithStations.flush(true);
+		// Saving deletes the files of benches it does not know, so a failed start must not save.
+		if (benchesLoaded) goldsmithStations.flush(true);
 	}
 
 	public GoldsmithStationManager getGoldsmithStations() {

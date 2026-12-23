@@ -110,6 +110,24 @@ class LifecycleCommandsTest {
   }
 
   @Test
+  void failedStartKeepsSavedBenchFiles() throws Exception {
+    MockBukkit.createMockPlugin("TLibs");
+    MockBukkit.createMockPlugin("MMOItems");
+    MockBukkit.createMockPlugin("MythicLib");
+    InfusionMain plugin = MockBukkit.load(InfusionMain.class);
+    plugin.onDisable();
+    java.nio.file.Path bench = GoldsmithStationStore.folder().toPath().resolve("world_1_2_3.json");
+    java.nio.file.Files.createDirectories(bench.getParent());
+    java.nio.file.Files.writeString(bench, "{}");
+    try (var texts = mockStatic(Texts.class)) {
+      texts.when(() -> Texts.load(plugin)).thenThrow(new NoClassDefFoundError("PluginMessages"));
+      assertThrows(NoClassDefFoundError.class, plugin::onEnable);
+    }
+    plugin.onDisable();
+    assertTrue(java.nio.file.Files.exists(bench));
+  }
+
+  @Test
   void commandsCoverUsageReloadPermissionsAndProjectSelection() {
     CommandManager commands = new CommandManager();
     Command command = mock(Command.class);
