@@ -8,25 +8,35 @@ import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
 
+import net.kyori.adventure.text.Component;
 import net.tfminecraft.geminfusion.InfusionMain;
+import net.tfminecraft.geminfusion.Texts;
 import net.tfminecraft.tlibs.TLibs;
+import net.tfminecraft.tlibs.feedback.Arg;
 
 public class GoldsmithInventoryManager {
 
-	public static final String TITLE = "§8Goldsmithing";
+	/** Marks the project menu, so clicks in it are recognised whatever its title says. */
+	static final class Menu implements InventoryHolder {
+		private final Inventory inventory = InfusionMain.plugin.getServer().createInventory(this, 27, Texts.title("menu.title"));
+
+		@Override
+		public Inventory getInventory() {
+			return inventory;
+		}
+	}
 
 	public static NamespacedKey projectKey() {
 		return new NamespacedKey(InfusionMain.plugin, "gi_project");
 	}
 
-	// Keep the existing legacy text representation, formatting, and exact-string comparisons.
-	@SuppressWarnings("deprecation")
 	public int openMenu(Player player) {
-		Inventory inv = InfusionMain.plugin.getServer().createInventory(null, 27, TITLE);
+		Inventory inv = new Menu().getInventory();
 		int slot = 0;
 		for (JewelryProject project : JewelryProjectLoader.get().values()) {
 			ItemStack icon = iconFromPath(project.getItem(), "project " + project.getId());
@@ -48,19 +58,20 @@ public class GoldsmithInventoryManager {
 	private ItemStack decorate(ItemStack icon, JewelryProject project) {
 		ItemMeta meta = icon.getItemMeta();
 		meta.setDisplayName(project.getName());
-		List<String> lore = new ArrayList<>();
+		List<Component> lore = new ArrayList<>();
 		if (project.requiresGem()) {
-			lore.add("§7Tier: §e" + formatTierName(project.getTierId()));
+			lore.addAll(Texts.lore("menu.tier", Arg.text("tier", formatTierName(project.getTierId()))));
 		}
 		for (Map.Entry<String, Integer> e : project.getMaterialsByType().entrySet()) {
-			lore.add("§7Requires §a" + e.getValue() + " " + GoldsmithMaterialTypeLoader.display(e.getKey()));
+			lore.addAll(Texts.lore("menu.needs-material", Arg.text("amount", e.getValue()),
+					Arg.trusted("material", GoldsmithMaterialTypeLoader.display(e.getKey()))));
 		}
 		if (project.requiresGem()) {
-			lore.add("§7Requires §a1 §7infused gem");
+			lore.addAll(Texts.lore("menu.needs-gem"));
 		} else {
-			lore.add("§7Needs the exact gold mix and hits");
+			lore.addAll(Texts.lore("menu.needs-exact-work"));
 		}
-		meta.setLore(lore);
+		meta.lore(lore);
 		meta.getPersistentDataContainer().set(projectKey(), PersistentDataType.STRING, project.getId());
 		icon.setItemMeta(meta);
 		return icon;

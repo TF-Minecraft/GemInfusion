@@ -1,0 +1,227 @@
+# Every text GemInfusion shows to players and staff. Keys and placeholders in {braces} must stay.
+# A text set to "" is not shown, except the few marked "always shown".
+# Names of gems, rarities, projects, materials, tools and qualities come from config.yml and the goldsmithing folder.
+
+infusion:
+  # Shown above the hotbar.
+  gem-added:
+    type: progress
+    text: "<ready>Added</ready> <val>{gem}</val><bar>Gems: <val>{count}/10"
+  working:
+    type: progress
+    text: "<busy>Infusing</busy><bar>Progress: <val>{hits}/5"
+  wrong-place:
+    type: denied
+    text: "<text>This type of gem <denied>cannot be infused here</denied>"
+  already-started:
+    type: denied
+    text: "<text>The infusion <denied>has already started</denied>, you cannot add more gems now"
+  table-full:
+    type: denied
+    text: "<text>You can only infuse <denied>10 gems</denied> at a time"
+  # Shown in chat.
+  already-infused:
+    type: info
+    text: "This gem already holds an infusion. Its glow returns."
+  # Told to everyone. Saved with the finished gem, so only the text and its colours can be changed.
+  announcement:
+    type: broadcast
+    text: "{player} just infused a {rarity} {gem} Gemstone"
+  # Always shown: a blank text here falls back to this one.
+  table-not-saved:
+    type: error
+    sound: none
+    text: "This infusion table could not be saved. Contact staff; your gem remains in your hand."
+  not-prepared:
+    type: error
+    sound: none
+    text: "Infusion could not be prepared. Contact staff; your gems remain on the bench."
+  progress-not-saved:
+    type: error
+    sound: none
+    text: "Infusion progress could not be saved. Contact staff; your gems remain on the bench."
+
+goldsmithing:
+  # Shown above the hotbar.
+  gem-added:
+    type: progress
+    text: "<ready>Added gem</ready><bar>Gem: <val>1/1"
+  material-added:
+    type: progress
+    text: "<ready>Added</ready> <val>{item}</val><bar>{material}: <val>{progress}"
+  worked:
+    type: progress
+    text: "Hits: <val>{hits}"
+  gem-full:
+    type: denied
+    text: "<text>This bench <denied>already has a gem</denied>"
+  gem-not-infused:
+    type: denied
+    text: "<text>You need <denied>an infused gem</denied> for jewelry"
+  gem-not-needed:
+    type: denied
+    text: "<text>This project <denied>does not need a gem</denied>"
+  material-full:
+    type: denied
+    text: "<text>The piece <denied>already has enough</denied> of that material"
+  material-not-needed:
+    type: denied
+    text: "<text>This piece <denied>does not call for</denied> that material"
+  wrong-tool:
+    type: denied
+    text: "<text>You <denied>cannot work the piece</denied> with that tool"
+  gold-missing-to-work:
+    type: denied
+    text: "<text>You have to add <denied>all the gold</denied> before working"
+  gold-missing-to-finish:
+    type: denied
+    text: "<text>You have to add <denied>all the gold</denied> before finishing"
+  gem-or-gold-missing-to-work:
+    type: denied
+    text: "<text>You have to add <denied>all the gold and the gem</denied> before working"
+  gem-or-gold-missing-to-finish:
+    type: denied
+    text: "<text>You have to add <denied>all the gold and the gem</denied> before finishing"
+  # Shown in chat.
+  not-skilled:
+    type: error
+    sound: none
+    text: "You are not skilled enough to practise goldsmithing."
+  no-projects:
+    type: error
+    sound: none
+    text: "No goldsmithing projects are available. Contact staff."
+  no-project:
+    type: error
+    sound: none
+    text: "This bench has no project. Right-click the table to choose one."
+  choose-project:
+    type: info
+    text: "Right-click the bench to choose a project."
+  bench-gone:
+    type: error
+    sound: none
+    text: "That bench is no longer available."
+  bench-has-project:
+    type: error
+    sound: none
+    text: "This bench already has a project. Shift + left-click with the branding tool to cancel it first."
+  selected:
+    type: success
+    text: "Selected <val>{project}</val> as the current goldsmithing project."
+  cancelled:
+    type: info
+    text: "Project cancelled."
+  # Always shown: a blank text here falls back to this one.
+  not-created:
+    type: error
+    sound: none
+    text: "Could not create that item. Contact staff."
+
+# Right-click with the branding tool, one chat line each.
+status:
+  project:
+    type: list
+    text: "<header>Project:</header> <val>{project}"
+  material:
+    type: list
+    text: "<bullet>{material}: <val>{current}/{needed}"
+  gem:
+    type: list
+    text: "<bullet>Gem: <val>{current}/1"
+  hits:
+    type: list
+    text: "<header>Hits done:"
+  tool:
+    type: list
+    text: "<bullet>{tool}: <val>{hits}"
+  total:
+    type: list
+    text: "<bullet>Total: <val>{hits}"
+  how-to-finish:
+    type: list
+    text: "<hint>Left-click</hint> with the branding tool to finish."
+  how-to-cancel:
+    type: list
+    text: "<error>Shift + left-click</error> with the branding tool to cancel the project."
+
+# A finished or ruined piece: a title, then one chat line for each value.
+result:
+  made:
+    type: success
+    channel: title
+    text: "You made a <val>{project}"
+  ruined:
+    type: error
+    channel: title
+    sound: none
+    text: "The piece was ruined"
+    subtitle: "<text><val>{project}</val> needs the exact gold mix and hits"
+  recipe:
+    type: info
+    text: "Recipe: <val>{percent}%"
+  hits:
+    type: info
+    text: "Hits: <val>{percent}%"
+  total:
+    type: info
+    text: "Total: <val>{percent}%"
+  quality:
+    type: info
+    text: "Quality: <val>{quality}"
+  stat-carry:
+    type: info
+    text: "Stat carry: <val>{percent}%"
+
+# The project menu. The title uses the darker colours for light backgrounds.
+menu:
+  title: "<accent>Goldsmithing"
+  tier: "Tier: <val>{tier}"
+  needs-material: "Requires <val>{amount}</val> {material}"
+  needs-gem: "Requires <val>1</val> infused gem"
+  needs-exact-work: "Needs the exact gold mix and hits"
+
+command:
+  no-permission:
+    type: error
+    sound: none
+    text: "You do not have access to this command!"
+  help-reload:
+    type: usage
+    text: "<accent>/geminfusion reload"
+  help-select:
+    type: usage
+    text: "<accent>/geminfusion select <projectId>"
+  select-usage:
+    type: usage
+    text: "Usage: <accent>/geminfusion select <projectId>"
+  players-only:
+    type: error
+    sound: none
+    text: "Only players can select a project on a bench."
+  unknown-project:
+    type: error
+    sound: none
+    text: "Unknown project <val>{project}</val>."
+  no-bench-in-sight:
+    type: error
+    sound: none
+    text: "Look at a goldsmithing table within 6 blocks."
+
+# Staff only, with the plugin name in front.
+reload:
+  started:
+    type: staff
+    text: "Reloading plugin..."
+  done:
+    type: staff
+    text: "Reloading complete!"
+  projects:
+    type: staff
+    text: "Goldsmithing projects: <val>{count}"
+  problems:
+    type: staff
+    text: "<warning>messages.yml has <val>{count}</val> problem(s):"
+  problem:
+    type: staff
+    text: "<muted>{problem}"

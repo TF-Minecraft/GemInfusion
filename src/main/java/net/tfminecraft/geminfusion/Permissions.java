@@ -8,9 +8,6 @@ import net.tfminecraft.geminfusion.goldsmith.GoldsmithCache;
 public class Permissions {
 	public static final String ADMIN = "geminfusion.admin";
 
-	/** Shown when a player without the goldsmith profession tries to use a goldsmithing table. */
-	public static final String NOT_SKILLED_GOLDSMITH = "§cYou are not skilled enough to practise goldsmithing.";
-
 	public static boolean isAdmin(final CommandSender commandSender) {
 		return commandSender.hasPermission(ADMIN);
 	}
@@ -24,13 +21,13 @@ public class Permissions {
 
 	public static boolean requireAdmin(CommandSender sender) {
 		if (isAdmin(sender)) return true;
-		sender.sendMessage("§cYou do not have access to this command!");
+		Texts.send(sender, "command.no-permission");
 		return false;
 	}
 
 	public static boolean requireUseGoldsmith(Player player) {
 		if (canUseGoldsmith(player)) return true;
-		player.sendMessage(NOT_SKILLED_GOLDSMITH);
+		Texts.send(player, "goldsmithing.not-skilled");
 		return false;
 	}
 }

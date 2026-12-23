@@ -5,7 +5,6 @@ import java.util.List;
 import java.util.Objects;
 
 import org.bukkit.Bukkit;
-import org.bukkit.ChatColor;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Particle;
@@ -28,6 +27,7 @@ import io.lumine.mythic.lib.api.item.NBTItem;
 import net.Indyuce.mmoitems.ItemStats;
 import net.Indyuce.mmoitems.MMOItems;
 import net.Indyuce.mmoitems.api.item.mmoitem.MMOItem;
+import net.tfminecraft.tlibs.feedback.Arg;
 
 
 public class InfusionEvents implements Listener{
@@ -68,7 +68,7 @@ public class InfusionEvents implements Listener{
 		station.addGem(gem);
 		if (!store.save(station)) {
 			station.getCurrentItems().removeLast();
-			player.sendMessage(ChatColor.RED + "This infusion table could not be saved. Contact staff; your gem remains in your hand.");
+			Texts.sendAlways(player, "infusion.table-not-saved");
 			return false;
 		}
 		ItemStack hand = player.getInventory().getItemInMainHand();
@@ -76,8 +76,16 @@ public class InfusionEvents implements Listener{
 		return true;
 	}
 
-	// Keep the existing legacy text representation, formatting, and exact-string comparisons.
-	@SuppressWarnings("deprecation")
+	private static void sendGemAdded(Player player, Gemstone gem, InfusionBlock station) {
+		Texts.send(player, "infusion.gem-added", Arg.trusted("gem", colouredName(gem)),
+				Arg.text("count", station.getCurrentItems().size()));
+	}
+
+	@SuppressWarnings("deprecation") // The configured colour is a ChatColor.
+	private static String colouredName(Gemstone gem) {
+		return gem.getColour() + gem.getName();
+	}
+
 	@EventHandler
 	public void addGemEvent(PlayerInteractEvent e) {
 		if (e.getHand() == EquipmentSlot.OFF_HAND) return;
@@ -111,7 +119,7 @@ public class InfusionEvents implements Listener{
 			ItemStack restored = InfusedGemBuilder.restoreReset(item);
 			if(restored == null) return;
 			p.getInventory().setItemInMainHand(restored);
-			p.sendMessage(ChatColor.YELLOW + "This gem already holds an infusion. Its glow returns.");
+			Texts.send(p, "infusion.already-infused");
 			return;
 		}
 		for(Gemstone gem : ConfigLoader.loadedGems) {
@@ -122,24 +130,24 @@ public class InfusionEvents implements Listener{
 					Double zPos = Double.parseDouble(gem.getLocation().split("\\,")[2]);
 					Location configLoc = new Location(e.getPlayer().getWorld(), xPos, yPos, zPos);
 					if(!loc.equals(configLoc)) {
-						p.sendMessage(ChatColor.RED + "This Gem Type cannot be infused here!");
+						Texts.send(p, "infusion.wrong-place");
 						return;
 					}
 				}
 				Boolean exists = false;
 				for(InfusionBlock b : currentStations) {
 					if(loc.equals(b.getLocation()) && b.getInfusionHits() > 0) {
-						p.sendMessage(ChatColor.RED + "Infusion has already started, you cannot add more gems at this point!");
+						Texts.send(p, "infusion.already-started");
 						return;
 					}
 					if(loc.equals(b.getLocation()) && b.getCurrentItems().size() >= 10) {
-						p.sendMessage(ChatColor.RED + "You can only infuse 10 gems at a time!");
+						Texts.send(p, "infusion.table-full");
 						return;
 					}
 					if(loc.equals(b.getLocation())) {
 						exists = true;
 						if (!deposit(p, b, gem)) return;
-						p.sendTitle(ChatColor.LIGHT_PURPLE + "Added " + gem.getColour() + gem.getName(), ChatColor.GRAY + "Current Gem Amount: " + ChatColor.YELLOW + b.getCurrentItems().size()+"/10", 1, 40, 20);
+						sendGemAdded(p, gem, b);
 						b.getLocation().getWorld().spawnParticle(Particle.ENCHANT, b.getParticleLocation(), 60);
 						p.getWorld().playSound(p.getLocation(), Sound.BLOCK_ENCHANTMENT_TABLE_USE, 0.7f, 2);
 					}
@@ -150,7 +158,7 @@ public class InfusionEvents implements Listener{
 					iBlock.setParticleLocation(particleLoc);
 					iBlock.setInfustionHits(0);
 					if (!deposit(p, iBlock, gem)) return;
-					p.sendTitle(ChatColor.LIGHT_PURPLE + "Added " + gem.getColour() + gem.getName(), ChatColor.GRAY + "Current Gem Amount: " + ChatColor.YELLOW + iBlock.getCurrentItems().size()+"/10", 1, 40, 20);
+					sendGemAdded(p, gem, iBlock);
 					iBlock.getLocation().getWorld().spawnParticle(Particle.ENCHANT, iBlock.getParticleLocation(), 60);
 					p.getWorld().playSound(p.getLocation(), Sound.BLOCK_ENCHANTMENT_TABLE_USE, 0.7f, 2);
 					currentStations.add(iBlock);
@@ -158,8 +166,6 @@ public class InfusionEvents implements Listener{
 			}
 		}
 	}
-	// Keep the existing legacy text representation, formatting, and exact-string comparisons.
-	@SuppressWarnings("deprecation")
 	@EventHandler
 	public void infuseHitEvent(PlayerInteractEvent e) {
 		if (e.getHand() == EquipmentSlot.OFF_HAND) return;
@@ -191,12 +197,13 @@ public class InfusionEvents implements Listener{
 									GemRarity named = ConfigLoader.findRarityById(GemRarityPdc.read(output));
 									if (named == null) named = rarity;
 									String announcement = named.shouldAnnounce()
-											? "§e" + p.getName() + " just infused a " + named.getName() + " " + gem.getColour() + gem.getName() + "§e Gemstone" : "";
+											? Texts.legacy("infusion.announcement", Arg.text("player", p.getName()),
+													Arg.trusted("rarity", named.getName()), Arg.trusted("gem", colouredName(gem))) : "";
 									prepared.add(new InfusionBlock.Drop(output, announcement));
 								}
 							} catch (RuntimeException invalidBatch) {
 								GoldsmithLog.warn(invalidBatch.getMessage());
-								p.sendMessage(ChatColor.RED + "Infusion could not be prepared. Contact staff; your gems remain on the bench.");
+								Texts.sendAlways(p, "infusion.not-prepared");
 								return;
 							}
 						}
@@ -205,10 +212,10 @@ public class InfusionEvents implements Listener{
 						if (!store.save(b)) {
 							b.setInfustionHits(b.getInfusionHits()-1);
 							b.pendingDrops.clear();
-							p.sendMessage(ChatColor.RED + "Infusion progress could not be saved. Contact staff; your gems remain on the bench.");
+							Texts.sendAlways(p, "infusion.progress-not-saved");
 							return;
 						}
-						p.sendTitle(ChatColor.LIGHT_PURPLE + "Infusing...", ChatColor.GREEN + "Progress: " + ChatColor.YELLOW + b.getInfusionHits() + "/5", 1, 40, 20);
+						Texts.send(p, "infusion.working", Arg.text("hits", b.getInfusionHits()));
 						b.getLocation().getWorld().spawnParticle(Particle.FLAME, b.getParticleLocation(), 60);
 						b.getLocation().getWorld().spawnParticle(Particle.CRIT, b.getParticleLocation(), 60);
 						p.getWorld().playSound(p.getLocation(), Sound.BLOCK_AMETHYST_BLOCK_HIT, 1f, 0.2f*b.getInfusionHits());

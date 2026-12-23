@@ -7,6 +7,8 @@ import io.lumine.mythic.lib.api.item.NBTItem;
 import java.util.*;
 import net.Indyuce.mmoitems.api.item.mmoitem.MMOItem;
 import net.tfminecraft.geminfusion.goldsmith.InfusedGemValidator;
+import net.tfminecraft.tlibs.feedback.MessageType;
+import net.tfminecraft.tlibs.feedback.SentMessages;
 import org.bukkit.*;
 import org.bukkit.block.Block;
 import org.bukkit.entity.*;
@@ -29,9 +31,11 @@ class InfusionEventsTest {
   Gemstone gem;
   MockedStatic<NBTItem> nbtApi;
   Location location;
+  SentMessages sent;
 
   @BeforeEach
   void setup() {
+    sent = SentMessages.record();
     store = mock(InfusionStationStore.class);
     when(store.save(any())).thenReturn(true);
     when(store.delete(any())).thenReturn(true);
@@ -77,6 +81,7 @@ class InfusionEventsTest {
   @AfterEach
   void cleanup() {
     nbtApi.close();
+    sent.close();
     ConfigLoader.stations.clear();
     ConfigLoader.locations.clear();
     ConfigLoader.loadedGems.clear();
@@ -98,6 +103,10 @@ class InfusionEventsTest {
     return s;
   }
 
+  long count(String plainText) {
+    return sent.all().stream().filter(one -> one.message().plain().equals(plainText)).count();
+  }
+
   @Test
   void addsOneGemToNewAndExistingStationAndCancelsVanillaInteraction() {
     PlayerInteractEvent click = event(Action.RIGHT_CLICK_BLOCK, EquipmentSlot.HAND);
@@ -110,6 +119,20 @@ class InfusionEventsTest {
     events.addGemEvent(click);
     assertEquals(2, s.getCurrentItems().size());
     verify(hand, times(2)).setAmount(4);
+    sent.assertSent(player, MessageType.PROGRESS, "Added Ruby | Gems: 1/10");
+    sent.assertSent(player, MessageType.PROGRESS, "Added Ruby | Gems: 2/10");
+  }
+
+  @Test
+  void aMessageThatFailsNeitherLosesNorDoublesGems() {
+    sent.close();
+    doThrow(new IllegalStateException("closed connection"))
+        .when(player)
+        .sendActionBar(any(net.kyori.adventure.text.Component.class));
+    events.addGemEvent(event(Action.RIGHT_CLICK_BLOCK, EquipmentSlot.HAND));
+    // The gem left the hand, so its table must be known.
+    verify(hand).setAmount(4);
+    assertEquals(1, events.currentStations.getFirst().getCurrentItems().size());
   }
 
   @Test
@@ -144,6 +167,7 @@ class InfusionEventsTest {
     when(gem.getLocation()).thenReturn("9,2,3");
     events.addGemEvent(event(Action.RIGHT_CLICK_BLOCK, EquipmentSlot.HAND));
     assertTrue(events.currentStations.isEmpty());
+    sent.assertSent(player, MessageType.DENIED, "This type of gem cannot be infused here");
     when(gem.getLocation()).thenReturn("1,2,3");
     events.addGemEvent(event(Action.RIGHT_CLICK_BLOCK, EquipmentSlot.HAND));
     assertEquals(
@@ -162,7 +186,7 @@ class InfusionEventsTest {
       assertTrue(click.isCancelled());
     }
     verify(inventory).setItemInMainHand(restored);
-    verify(player).sendMessage(contains("already holds an infusion"));
+    sent.assertSent(player, MessageType.INFO, "This gem already holds an infusion. Its glow returns.");
     assertTrue(events.currentStations.isEmpty());
     // A failed rebuild keeps the original gem and does not infuse it.
     try (var valid = mockStatic(InfusedGemValidator.class);
@@ -171,7 +195,7 @@ class InfusionEventsTest {
       events.addGemEvent(event(Action.RIGHT_CLICK_BLOCK, EquipmentSlot.HAND));
     }
     verify(inventory, times(1)).setItemInMainHand(any());
-    verify(player, times(1)).sendMessage(contains("already holds an infusion"));
+    assertEquals(1, sent.all().size());
     assertTrue(events.currentStations.isEmpty());
     verify(hand, never()).setAmount(anyInt());
   }
@@ -181,10 +205,12 @@ class InfusionEventsTest {
     InfusionBlock s = station(location, 1, 1);
     events.addGemEvent(event(Action.RIGHT_CLICK_BLOCK, EquipmentSlot.HAND));
     assertEquals(1, s.getCurrentItems().size());
+    sent.assertSent(player, MessageType.DENIED, "The infusion has already started, you cannot add more gems now");
     events.currentStations.clear();
     s = station(location, 10, 0);
     events.addGemEvent(event(Action.RIGHT_CLICK_BLOCK, EquipmentSlot.HAND));
     assertEquals(10, s.getCurrentItems().size());
+    sent.assertSent(player, MessageType.DENIED, "You can only infuse 10 gems at a time");
     verify(hand, never()).setAmount(anyInt());
   }
 
@@ -223,6 +249,7 @@ class InfusionEventsTest {
     events.infuseHitEvent(click);
     assertTrue(click.isCancelled());
     assertEquals(1, s.getInfusionHits());
+    sent.assertSent(player, MessageType.PROGRESS, "Infusing | Progress: 1/5");
     assertEquals(0, events.currentStations.get(1).getInfusionHits());
     s.getCurrentItems().clear();
     events.infuseHitEvent(click);
@@ -309,8 +336,9 @@ class InfusionEventsTest {
       // The drawn common never announces; the gem named Legendary does.
       assertEquals(2, s.pendingDrops.size());
       assertEquals(
-          "§eFran just infused a Legendary " + ChatColor.RED + "Ruby§e Gemstone",
-          s.pendingDrops.get(0).announcement());
+          "Fran just infused a Legendary Ruby Gemstone",
+          ChatColor.stripColor(s.pendingDrops.get(0).announcement()));
+      assertTrue(s.pendingDrops.get(0).announcement().contains(ChatColor.RED + "Ruby"));
       assertEquals("", s.pendingDrops.get(1).announcement());
     } finally {
       InfusionMain.plugin = previous;
@@ -326,7 +354,11 @@ class InfusionEventsTest {
     events.addGemEvent(event(Action.RIGHT_CLICK_BLOCK, EquipmentSlot.HAND));
     assertEquals(2, existing.currentGems.size());
     verify(hand, never()).setAmount(anyInt());
-    verify(player, times(2)).sendMessage(contains("gem remains in your hand"));
+    sent.assertSent(
+        player,
+        MessageType.ERROR,
+        "This infusion table could not be saved. Contact staff; your gem remains in your hand.");
+    assertEquals(2, sent.all().size());
   }
 
   @Test
@@ -354,7 +386,11 @@ class InfusionEventsTest {
       assertTrue(station.pendingDrops.isEmpty());
       assertEquals(2, station.currentGems.size());
       verify(hand, never()).setAmount(anyInt());
-      verify(player, times(3)).sendMessage(contains("gems remain on the bench"));
+      assertEquals(
+          2,
+          count("Infusion progress could not be saved. Contact staff; your gems remain on the bench."));
+      assertEquals(
+          1, count("Infusion could not be prepared. Contact staff; your gems remain on the bench."));
     }
   }
 
@@ -503,7 +539,8 @@ class InfusionEventsTest {
       assertEquals(2, station.getCurrentItems().size());
       assertEquals(4, station.getInfusionHits());
       verify(hand, never()).setAmount(anyInt());
-      verify(player).sendMessage(contains("your gems remain"));
+      assertEquals(
+          1, count("Infusion could not be prepared. Contact staff; your gems remain on the bench."));
       log.verify(
           () ->
               net.tfminecraft.geminfusion.goldsmith.GoldsmithLog.warn(

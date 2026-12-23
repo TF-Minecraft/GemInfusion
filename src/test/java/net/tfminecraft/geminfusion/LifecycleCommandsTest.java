@@ -5,6 +5,8 @@ import static org.mockito.Mockito.*;
 
 import java.util.*;
 import net.tfminecraft.geminfusion.goldsmith.*;
+import net.tfminecraft.tlibs.feedback.MessageType;
+import net.tfminecraft.tlibs.feedback.SentMessages;
 import org.bukkit.*;
 import org.bukkit.block.Block;
 import org.bukkit.command.*;
@@ -15,22 +17,25 @@ import org.mockbukkit.mockbukkit.*;
 class LifecycleCommandsTest {
   ServerMock server;
   InfusionMain previous;
+  SentMessages sent;
 
   @BeforeEach
   void setup() {
+    sent = SentMessages.record();
     server = MockBukkit.mock();
     previous = InfusionMain.plugin;
   }
 
   @AfterEach
   void cleanup() {
+    sent.close();
     MockBukkit.unmock();
     InfusionMain.plugin = previous;
     JewelryProjectLoader.get().clear();
   }
 
   @Test
-  void pluginLoadsResourcesRegistersCommandAutosavesReloadsAndFlushesOnDisable() {
+  void pluginLoadsResourcesRegistersCommandAutosavesReloadsAndFlushesOnDisable() throws Exception {
     MockBukkit.createMockPlugin("TLibs");
     MockBukkit.createMockPlugin("MMOItems");
     MockBukkit.createMockPlugin("MythicLib");
@@ -43,11 +48,30 @@ class LifecycleCommandsTest {
       assertNotNull(plugin.getCommand("geminfusion").getTabCompleter());
       assertTrue(new java.io.File(plugin.getDataFolder(), "goldsmithing/projects.yml").exists());
       verify(plugin.getGoldsmithStations()).loadPersisted();
+      // A first start leaves an empty file for the server's changes and the shipped texts beside it.
+      java.nio.file.Path live = plugin.getDataFolder().toPath().resolve("messages.yml");
+      assertTrue(java.nio.file.Files.readAllLines(live).stream().allMatch(line -> line.startsWith("#")));
+      assertTrue(
+          java.nio.file.Files.readString(live.resolveSibling("messages-default.yml"))
+              .contains("Its glow returns."));
       server.getScheduler().performTicks(1200);
       verify(plugin.getGoldsmithStations()).flush(false);
-      plugin.reloadConfigPCommand(server.addPlayer());
+      Player admin = server.addPlayer();
+      java.nio.file.Files.writeString(live, "reload: {done: 'All set'}\n");
+      plugin.reloadConfigPCommand(admin);
+      sent.assertSent(admin, MessageType.STAFF, "Reloading plugin...");
+      sent.assertSent(admin, MessageType.STAFF, "All set");
+      sent.assertSent(
+          admin, MessageType.STAFF, "Goldsmithing projects: " + JewelryProjectLoader.get().size());
+      assertEquals(3, sent.all().size());
       verify(plugin.getGoldsmithStations()).clear();
       verify(plugin.getGoldsmithStations(), times(2)).loadPersisted();
+      // A mistake in the file is told to whoever reloads.
+      java.nio.file.Files.writeString(live, "reload: {done: {type: nonsense}}\n");
+      plugin.reloadConfigPCommand(admin);
+      sent.assertSent(admin, MessageType.STAFF, "messages.yml has 1 problem(s):");
+      sent.assertSent(admin, MessageType.STAFF, "reload.done: there is no type 'nonsense'");
+      java.nio.file.Files.writeString(live, "");
       try (var bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
         var plugins = mock(org.bukkit.plugin.PluginManager.class);
         bukkit.when(Bukkit::getPluginManager).thenReturn(plugins);
@@ -96,6 +120,8 @@ class LifecycleCommandsTest {
     assertFalse(commands.onCommand(player, command, "x", new String[0]));
     when(command.getName()).thenReturn("geminfusion");
     assertTrue(commands.onCommand(console, command, "x", new String[0]));
+    sent.assertSent(console, MessageType.USAGE, "/geminfusion reload");
+    sent.assertSent(console, MessageType.USAGE, "/geminfusion select <projectId>");
     commands.onCommand(console, command, "x", new String[] {"unknown"});
     commands.onCommand(console, command, "x", new String[] {"reload"});
     verify(InfusionMain.plugin, never()).reloadConfigCommand();
@@ -109,21 +135,22 @@ class LifecycleCommandsTest {
     commands.onCommand(player, command, "x", new String[] {"select"});
     when(player.hasPermission(Permissions.ADMIN)).thenReturn(true);
     commands.onCommand(console, command, "x", new String[] {"select"});
-    verify(console).sendMessage(contains("Only players"));
+    sent.assertSent(console, MessageType.ERROR, "Only players can select a project on a bench.");
     try (var perms = mockStatic(Permissions.class, CALLS_REAL_METHODS)) {
       perms.when(() -> Permissions.requireUseGoldsmith(player)).thenReturn(false);
       commands.onCommand(player, command, "x", new String[] {"select"});
     }
     commands.onCommand(player, command, "x", new String[] {"select"});
-    verify(player).sendMessage(contains("Usage"));
+    sent.assertSent(player, MessageType.USAGE, "Usage: /geminfusion select <projectId>");
     commands.onCommand(player, command, "x", new String[] {"select", "missing"});
-    verify(player).sendMessage(contains("Unknown project"));
+    sent.assertSent(player, MessageType.ERROR, "Unknown project missing.");
     JewelryProject project = mock(JewelryProject.class);
     when(project.getName()).thenReturn("Ring");
     JewelryProjectLoader.get().put("ring", project);
     GoldsmithStationManager stations = mock(GoldsmithStationManager.class);
     when(InfusionMain.plugin.getGoldsmithStations()).thenReturn(stations);
     commands.onCommand(player, command, "x", new String[] {"select", "ring"});
+    sent.assertSent(player, MessageType.ERROR, "Look at a goldsmithing table within 6 blocks.");
     Block target = server.addSimpleWorld("world").getBlockAt(1, 2, 3);
     when(player.getTargetBlockExact(6)).thenReturn(target);
     commands.onCommand(player, command, "x", new String[] {"select", "ring"});
@@ -133,8 +160,12 @@ class LifecycleCommandsTest {
     commands.onCommand(player, command, "x", new String[] {"select", "ring"});
     assertSame(project, station.getProject());
     verify(stations).markDirty();
+    sent.assertSent(player, MessageType.SUCCESS, "Selected Ring as the current goldsmithing project.");
     commands.onCommand(player, command, "x", new String[] {"select", "ring"});
-    verify(player).sendMessage(contains("already has a project"));
+    sent.assertSent(
+        player,
+        MessageType.ERROR,
+        "This bench already has a project. Shift + left-click with the branding tool to cancel it first.");
   }
 
   @Test
@@ -177,6 +208,7 @@ class LifecycleCommandsTest {
     Player player = mock(Player.class);
     try {
       assertFalse(Permissions.requireAdmin(player));
+      sent.assertSent(player, MessageType.ERROR, "You do not have access to this command!");
       when(player.hasPermission(Permissions.ADMIN)).thenReturn(true);
       assertTrue(Permissions.requireAdmin(player));
       assertTrue(Permissions.canUseGoldsmith(player));
@@ -187,6 +219,8 @@ class LifecycleCommandsTest {
       assertTrue(Permissions.canUseGoldsmith(player));
       GoldsmithCache.permission = "goldsmith";
       assertFalse(Permissions.requireUseGoldsmith(player));
+      sent.assertSent(
+          player, MessageType.ERROR, "You are not skilled enough to practise goldsmithing.");
       when(player.hasPermission("goldsmith")).thenReturn(true);
       assertTrue(Permissions.requireUseGoldsmith(player));
     } finally {

@@ -23,6 +23,8 @@ The same gemstone links discovery and craft: its infusion determines the startin
 
 Technical documentation is maintained in [TF-Minecraft/Docs](https://github.com/TF-Minecraft/Docs).
 
+Player and staff texts can be changed in `plugins/GemInfusion/messages.yml`; `messages-default.yml` beside it lists them all.
+
 [Goldsmithing and finishing rules](https://github.com/TF-Minecraft/Docs/blob/main/projects/GemInfusion/goldsmithing.md)
 
 ## Tests
