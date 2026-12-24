@@ -94,7 +94,7 @@ public class InfusionMain extends JavaPlugin {
 		// A reload that fails keeps the benches in memory, and puts back the hits and materials their counts belong to.
 		List<Runnable> previous = List.of(remember(GoldsmithHitTypeLoader.get()), remember(GoldsmithHitLoader.get()),
 				remember(GoldsmithMaterialTypeLoader.get()), remember(GoldsmithMaterialLoader.get()),
-				remember(ProjectTierLoader.get()), remember(QualityLoader.get()), remember(JewelryProjectLoader.get()));
+				remember(ProjectTierLoader.get()), remember(JewelryProjectLoader.get()));
 		try {
 			loadGoldsmithConfigs();
 			goldsmithStations.loadPersisted();
