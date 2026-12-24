@@ -9,6 +9,7 @@ import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
@@ -133,12 +134,13 @@ public final class GoldsmithStationStore {
 
 	/** Keep rejected bytes recoverable without blocking a new station at the same coordinates. */
 	private static boolean quarantineRetained(File file) {
-		if (file.exists()) {
-			File backup = new File(file.getParentFile(), file.getName() + ".rejected-" + UUID.randomUUID());
-			try {
-				Files.move(file.toPath(), backup.toPath());
-				GoldsmithLog.info("Retained rejected goldsmith station file as " + backup.getName());
-			} catch (IOException ex) {
+		File backup = new File(file.getParentFile(), file.getName() + ".rejected-" + UUID.randomUUID());
+		try {
+			Files.move(file.toPath(), backup.toPath());
+			GoldsmithLog.info("Retained rejected goldsmith station file as " + backup.getName());
+		} catch (IOException ex) {
+			// Only a file that is certainly gone needs no protection. One in a folder without access may still be there.
+			if (!Files.notExists(file.toPath(), LinkOption.NOFOLLOW_LINKS)) {
 				GoldsmithLog.warn("Failed to quarantine goldsmith station file " + file.getName() + ": " + ex.getMessage());
 				return false;
 			}

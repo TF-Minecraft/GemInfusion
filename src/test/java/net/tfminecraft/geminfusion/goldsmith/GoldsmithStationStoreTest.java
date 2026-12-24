@@ -470,6 +470,10 @@ class GoldsmithStationStoreTest {
         Files.setPosixFilePermissions(
             dir, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
         assertTrue(GoldsmithStationStore.loadAll().isEmpty());
+        // A new project on the same table must not end the protection.
+        GoldsmithStation replacement = new GoldsmithStation(new Location(world, 1, 2, 3));
+        replacement.setProject(project);
+        assertFalse(GoldsmithStationStore.saveAll(List.of(replacement)));
       } finally {
         Files.setPosixFilePermissions(dir, permissions);
       }
