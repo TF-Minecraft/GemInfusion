@@ -81,14 +81,15 @@ public class InfusionMain extends JavaPlugin {
 	}
 
 	public void reloadConfigCommand() {
-		goldsmithStations.flush(true);
+		// The benches are read back from disk below, so an unsaved one would lose its newest work.
+		if (!goldsmithStations.flush(true)) {
+			throw new IllegalStateException("Reload stopped: the goldsmith stations could not be saved");
+		}
 		Texts.reload();
 		reloadConfig();
 		config = getConfig();
 		loader.loadConfig(config);
 		loadGoldsmithConfigs();
-		// Only now, so a reload that fails above keeps the benches it would otherwise delete on the next save.
-		goldsmithStations.clear();
 		goldsmithStations.loadPersisted();
 	}
 

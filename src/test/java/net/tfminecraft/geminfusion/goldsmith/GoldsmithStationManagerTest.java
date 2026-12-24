@@ -160,14 +160,21 @@ class GoldsmithStationManagerTest {
     manager.flush(false);
     store.verifyNoInteractions();
     manager.markDirty();
-    manager.flush(false);
-    store.verify(() -> GoldsmithStationStore.saveAll(any()), times(1));
-    manager.flush(false);
-    manager.flush(true);
+    // A failed save stays due.
+    assertFalse(manager.flush(false));
+    store.when(() -> GoldsmithStationStore.saveAll(any())).thenReturn(true);
+    assertTrue(manager.flush(false));
     store.verify(() -> GoldsmithStationStore.saveAll(any()), times(2));
+    assertTrue(manager.flush(false));
+    assertTrue(manager.flush(true));
+    store.verify(() -> GoldsmithStationStore.saveAll(any()), times(3));
     assertSame(created, manager.remove(loc));
     assertNull(manager.remove(loc));
     store.verify(() -> GoldsmithStationStore.delete(loc));
+    manager.put(station);
+    store.when(GoldsmithStationStore::loadAll).thenThrow(new IllegalStateException("unreadable"));
+    assertThrows(IllegalStateException.class, manager::loadPersisted);
+    assertSame(station, manager.get(loc));
     store.when(GoldsmithStationStore::loadAll).thenReturn(List.of(station));
     manager.loadPersisted();
     assertSame(station, manager.get(loc));

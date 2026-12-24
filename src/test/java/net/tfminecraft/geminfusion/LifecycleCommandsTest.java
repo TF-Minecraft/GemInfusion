@@ -39,7 +39,8 @@ class LifecycleCommandsTest {
     MockBukkit.createMockPlugin("TLibs");
     MockBukkit.createMockPlugin("MMOItems");
     MockBukkit.createMockPlugin("MythicLib");
-    try (var stations = mockConstruction(GoldsmithStationManager.class);
+    try (var stations = mockConstruction(GoldsmithStationManager.class,
+            (made, context) -> when(made.flush(anyBoolean())).thenReturn(true));
         var log = mockStatic(GoldsmithLog.class)) {
       InfusionMain plugin = MockBukkit.load(InfusionMain.class);
       assertSame(plugin, InfusionMain.plugin);
@@ -64,7 +65,6 @@ class LifecycleCommandsTest {
       sent.assertSent(
           admin, MessageType.STAFF, "Goldsmithing projects: " + JewelryProjectLoader.get().size());
       assertEquals(3, sent.all().size());
-      verify(plugin.getGoldsmithStations()).clear();
       verify(plugin.getGoldsmithStations(), times(2)).loadPersisted();
       // A mistake in the file is told to whoever reloads.
       java.nio.file.Files.writeString(live, "reload: {done: {type: nonsense}}\n");
@@ -120,6 +120,11 @@ class LifecycleCommandsTest {
     try (var texts = mockStatic(Texts.class)) {
       texts.when(Texts::reload).thenThrow(new IllegalStateException("broken"));
       assertThrows(IllegalStateException.class, plugin::reloadConfigCommand);
+    }
+    try (var store = mockStatic(GoldsmithStationStore.class)) {
+      store.when(() -> GoldsmithStationStore.saveAll(any())).thenReturn(false);
+      assertThrows(IllegalStateException.class, plugin::reloadConfigCommand);
+      store.verify(GoldsmithStationStore::loadAll, never());
     }
     assertTrue(plugin.getGoldsmithStations().getStations().contains(station), "A failed reload keeps the benches");
     plugin.onDisable();
