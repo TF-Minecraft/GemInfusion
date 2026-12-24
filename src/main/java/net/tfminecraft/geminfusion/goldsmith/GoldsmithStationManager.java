@@ -88,22 +88,24 @@ public class GoldsmithStationManager implements Listener {
 		dirty = true;
 	}
 
-	/** Restores tables from disk into this manager. Call after configs are loaded. */
+	/** Replaces the tables in this manager with those on disk. Call after configs are loaded. */
 	public void loadPersisted() {
-		for (GoldsmithStation station : GoldsmithStationStore.loadAll()) {
+		List<GoldsmithStation> saved = GoldsmithStationStore.loadAll();
+		clear();
+		for (GoldsmithStation station : saved) {
 			put(station);
 		}
-		dirty = false;
 	}
 
 	/**
 	 * Writes live in-progress tables and drops leftover files.
 	 * @param force write even when nothing changed
+	 * @return false when the save did not fully reach the disk. It stays due for the next autosave.
 	 */
-	public void flush(boolean force) {
-		if (!force && !dirty) return;
-		GoldsmithStationStore.saveAll(stations.values());
-		dirty = false;
+	public boolean flush(boolean force) {
+		if (!force && !dirty) return true;
+		dirty = !GoldsmithStationStore.saveAll(stations.values());
+		return !dirty;
 	}
 
 	public boolean isGoldsmithStation(Block block) {

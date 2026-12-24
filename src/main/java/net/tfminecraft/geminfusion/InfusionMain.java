@@ -1,7 +1,9 @@
 package net.tfminecraft.geminfusion;
 
 import java.io.File;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.bukkit.Bukkit;
 import org.bukkit.configuration.file.FileConfiguration;
@@ -81,15 +83,34 @@ public class InfusionMain extends JavaPlugin {
 	}
 
 	public void reloadConfigCommand() {
-		goldsmithStations.flush(true);
+		// The benches are read back from disk below, so an unsaved one would lose its newest work.
+		if (!goldsmithStations.flush(true)) {
+			throw new IllegalStateException("Reload stopped: the goldsmith stations could not be saved");
+		}
 		Texts.reload();
 		reloadConfig();
 		config = getConfig();
 		loader.loadConfig(config);
-		loadGoldsmithConfigs();
-		// Only now, so a reload that fails above keeps the benches it would otherwise delete on the next save.
-		goldsmithStations.clear();
-		goldsmithStations.loadPersisted();
+		// A reload that fails keeps the benches in memory, and puts back the hits and materials their counts belong to.
+		List<Runnable> previous = List.of(remember(GoldsmithHitTypeLoader.get()), remember(GoldsmithHitLoader.get()),
+				remember(GoldsmithMaterialTypeLoader.get()), remember(GoldsmithMaterialLoader.get()),
+				remember(ProjectTierLoader.get()), remember(JewelryProjectLoader.get()));
+		try {
+			loadGoldsmithConfigs();
+			goldsmithStations.loadPersisted();
+		} catch (RuntimeException failed) {
+			previous.forEach(Runnable::run);
+			throw failed;
+		}
+	}
+
+	/** Returns what puts the current entries back. */
+	private static <V> Runnable remember(Map<String, V> registry) {
+		Map<String, V> entries = new LinkedHashMap<>(registry);
+		return () -> {
+			registry.clear();
+			registry.putAll(entries);
+		};
 	}
 
 	public void reloadConfigPCommand(Player p) {

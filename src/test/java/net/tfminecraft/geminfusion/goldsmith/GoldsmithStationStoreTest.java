@@ -6,6 +6,8 @@ import static org.mockito.Mockito.*;
 import java.io.*;
 import java.nio.file.*;
 import java.util.*;
+import net.tfminecraft.geminfusion.ConfigLoader;
+import net.tfminecraft.geminfusion.Gemstone;
 import net.tfminecraft.geminfusion.InfusionMain;
 import org.bukkit.*;
 import org.bukkit.inventory.ItemStack;
@@ -31,10 +33,14 @@ class GoldsmithStationStoreTest {
     project = mock(JewelryProject.class);
     when(project.getId()).thenReturn("ring");
     when(project.getMaterialsByType()).thenReturn(Map.of("gold", 1));
+    setupRegistries();
   }
 
   @AfterEach
   void cleanup() {
+    GoldsmithHitLoader.get().clear();
+    GoldsmithMaterialLoader.get().clear();
+    ConfigLoader.loadedGems.clear();
     InfusionMain.plugin = previous;
     MockBukkit.unmock();
   }
@@ -87,6 +93,8 @@ class GoldsmithStationStoreTest {
       projects.when(() -> JewelryProjectLoader.getByString("ring")).thenReturn(project);
       materials.when(() -> GoldsmithMaterialLoader.getByString("gold")).thenReturn(material);
       hits.when(() -> GoldsmithHitLoader.getByString("hammer")).thenReturn(hit);
+      materials.when(GoldsmithMaterialLoader::get).thenReturn(new LinkedHashMap<>(Map.of("gold", material)));
+      hits.when(GoldsmithHitLoader::get).thenReturn(new LinkedHashMap<>(Map.of("hammer", hit)));
       validator.when(() -> InfusedGemValidator.isInfused(any())).thenReturn(true);
       station.addMaterial(material, metal);
       station.addGem(gem);
@@ -171,16 +179,24 @@ class GoldsmithStationStoreTest {
   }
 
   @Test
-  void nonDirectoryStoragePathDoesNotThrow() throws Exception {
-    Files.createDirectories(GoldsmithStationStore.folder().toPath().getParent());
-    Files.writeString(GoldsmithStationStore.folder().toPath(), "not a directory");
+  void anUnreadableFolderIsNotTakenAsEmptyAndKeepsRejectedFilesProtected() throws Exception {
+    Path rejected = file("rejected.json", "{");
     assertTrue(GoldsmithStationStore.loadAll().isEmpty());
+    Path folder = GoldsmithStationStore.folder().toPath(), away = folder.resolveSibling("away");
+    Files.move(folder, away);
+    Files.writeString(folder, "not a directory");
+    // Never read as "no benches", because the next save would then delete them all.
+    assertThrows(IllegalStateException.class, GoldsmithStationStore::loadAll);
     GoldsmithStation station = new GoldsmithStation(new Location(world, 1, 2, 3));
     station.setProject(project);
     try (var log = mockStatic(GoldsmithLog.class)) {
-      GoldsmithStationStore.saveAll(List.of(station));
+      assertFalse(GoldsmithStationStore.saveAll(List.of(station)));
       log.verify(() -> GoldsmithLog.warn(contains("Failed to save")));
     }
+    Files.delete(folder);
+    Files.move(away, folder);
+    assertTrue(GoldsmithStationStore.saveAll(List.of()));
+    assertEquals("{", Files.readString(rejected));
   }
 
   @Test
@@ -232,7 +248,7 @@ class GoldsmithStationStoreTest {
       try {
         Files.setPosixFilePermissions(
             dir, java.nio.file.attribute.PosixFilePermissions.fromString("r-x------"));
-        GoldsmithStationStore.saveAll(List.of());
+        assertFalse(GoldsmithStationStore.saveAll(List.of()));
         assertTrue(Files.exists(stale));
         log.verify(() -> GoldsmithLog.warn(contains("Failed to delete leftover")));
       } finally {
@@ -273,6 +289,7 @@ class GoldsmithStationStoreTest {
         var log = mockStatic(GoldsmithLog.class)) {
       projects.when(() -> JewelryProjectLoader.getByString("ring")).thenReturn(project);
       materials.when(() -> GoldsmithMaterialLoader.getByString("gold")).thenReturn(material);
+      materials.when(GoldsmithMaterialLoader::get).thenReturn(new LinkedHashMap<>(Map.of("gold", material)));
       assertTrue(GoldsmithStationStore.loadAll().isEmpty());
       GoldsmithStationStore.delete(loc);
       assertArrayEquals(rejected, Files.readAllBytes(stored));
@@ -327,7 +344,7 @@ class GoldsmithStationStoreTest {
       try {
         Files.setPosixFilePermissions(
             dir, java.nio.file.attribute.PosixFilePermissions.fromString("r-x------"));
-        GoldsmithStationStore.saveAll(List.of(station));
+        assertFalse(GoldsmithStationStore.saveAll(List.of(station)));
         assertEquals("{ original", Files.readString(stored));
         log.verify(() -> GoldsmithLog.warn(contains("Failed to quarantine")));
         GoldsmithStationStore.delete(loc);
@@ -360,5 +377,108 @@ class GoldsmithStationStoreTest {
     try (var paths = Files.list(stored.getParent())) {
       assertEquals(1, paths.count());
     }
+  }
+
+  @Test
+  void aFullDiskKeepsTheOldFileAndTheNextSaveCatchesUp() throws Exception {
+    Assumptions.assumeTrue(Files.exists(Path.of("/dev/full")));
+    GoldsmithStation station = new GoldsmithStation(new Location(world, 1, 2, 3));
+    station.setProject(project);
+    assertTrue(GoldsmithStationStore.saveAll(List.of(station)));
+    Path stored = GoldsmithStationStore.fileFor(station.getLoc()).toPath();
+    String before = Files.readString(stored);
+    GoldsmithMaterial material = mock(GoldsmithMaterial.class);
+    when(material.getId()).thenReturn("gold");
+    when(material.getType()).thenReturn("gold");
+    station.addMaterial(material, new ItemStack(Material.GOLD_INGOT));
+    // Every write to /dev/full fails with "No space left on device".
+    Files.createSymbolicLink(stored.resolveSibling(stored.getFileName() + ".tmp"), Path.of("/dev/full"));
+    try (var log = mockStatic(GoldsmithLog.class)) {
+      assertFalse(GoldsmithStationStore.saveAll(List.of(station)));
+      log.verify(() -> GoldsmithLog.warn(contains("Failed to save")));
+    }
+    assertEquals(before, Files.readString(stored));
+    try (var paths = Files.list(stored.getParent())) {
+      assertEquals(List.of(stored), paths.toList());
+    }
+    assertTrue(GoldsmithStationStore.saveAll(List.of(station)));
+    assertNotEquals(before, Files.readString(stored));
+  }
+
+  @Test
+  void unchangedBenchesAreNotWrittenAgain() throws Exception {
+    GoldsmithStation station = new GoldsmithStation(new Location(world, 1, 2, 3));
+    station.setProject(project);
+    GoldsmithStationStore.saveAll(List.of(station));
+    Path stored = GoldsmithStationStore.fileFor(station.getLoc()).toPath();
+    var old = java.nio.file.attribute.FileTime.fromMillis(1_000_000);
+    Files.setLastModifiedTime(stored, old);
+    assertTrue(GoldsmithStationStore.saveAll(List.of(station)));
+    assertEquals(old, Files.getLastModifiedTime(stored));
+  }
+
+  @Test
+  void benchesStayUntouchedWhileNoHitsOrMaterialsAreLoaded() throws Exception {
+    String saved = data(",\"materials\":{\"gold\":1},\"hits\":{\"hammer\":2}");
+    Path stored = file("world_1_2_3.json", saved);
+    try (var projects = mockStatic(JewelryProjectLoader.class);
+        var log = mockStatic(GoldsmithLog.class)) {
+      projects.when(() -> JewelryProjectLoader.getByString("ring")).thenReturn(project);
+      for (Map<String, ?> registry : List.of(GoldsmithHitLoader.get(), GoldsmithMaterialLoader.get())) {
+        setupRegistries();
+        registry.clear();
+        assertTrue(GoldsmithStationStore.loadAll().isEmpty());
+        assertTrue(GoldsmithStationStore.saveAll(List.of()));
+        assertEquals(saved, Files.readString(stored));
+      }
+      setupRegistries();
+      assertEquals(1, GoldsmithStationStore.loadAll().size());
+    }
+  }
+
+  @Test
+  void aBenchWithAGemStaysUntouchedWhileNoGemsAreLoaded() throws Exception {
+    ConfigLoader.loadedGems.clear();
+    String saved = data(",\"gem\":\"AA==\"");
+    Path stored = file("world_1_2_3.json", saved);
+    try (var projects = mockStatic(JewelryProjectLoader.class);
+        var log = mockStatic(GoldsmithLog.class)) {
+      projects.when(() -> JewelryProjectLoader.getByString("ring")).thenReturn(project);
+      assertTrue(GoldsmithStationStore.loadAll().isEmpty());
+      assertTrue(GoldsmithStationStore.saveAll(List.of()));
+      assertEquals(saved, Files.readString(stored));
+      file("world_1_2_3.json", data(""));
+      assertEquals(1, GoldsmithStationStore.loadAll().size());
+    }
+  }
+
+  void setupRegistries() {
+    ConfigLoader.loadedGems.clear();
+    ConfigLoader.loadedGems.add(mock(Gemstone.class));
+    GoldsmithHitLoader.get().put("any", mock(GoldsmithHit.class));
+    GoldsmithMaterialLoader.get().put("any", mock(GoldsmithMaterial.class));
+  }
+
+  @Test
+  void aFolderWithoutAccessToItsFilesKeepsThemForLater() throws Exception {
+    String saved = data("");
+    Path stored = file("world_1_2_3.json", saved), dir = stored.getParent();
+    var permissions = Files.getPosixFilePermissions(dir);
+    try (var log = mockStatic(GoldsmithLog.class)) {
+      try {
+        // The names can still be listed, the files behind them cannot be reached.
+        Files.setPosixFilePermissions(
+            dir, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+        assertTrue(GoldsmithStationStore.loadAll().isEmpty());
+        // A new project on the same table must not end the protection.
+        GoldsmithStation replacement = new GoldsmithStation(new Location(world, 1, 2, 3));
+        replacement.setProject(project);
+        assertFalse(GoldsmithStationStore.saveAll(List.of(replacement)));
+      } finally {
+        Files.setPosixFilePermissions(dir, permissions);
+      }
+    }
+    assertTrue(GoldsmithStationStore.saveAll(List.of()));
+    assertEquals(saved, Files.readString(stored));
   }
 }

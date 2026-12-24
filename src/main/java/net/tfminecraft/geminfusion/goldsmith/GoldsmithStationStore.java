@@ -5,10 +5,16 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.Reader;
-import java.io.Writer;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.Collection;
 import java.util.HashMap;
@@ -30,6 +36,7 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParseException;
 
+import net.tfminecraft.geminfusion.ConfigLoader;
 import net.tfminecraft.geminfusion.InfusionMain;
 import net.tfminecraft.tlibs.objects.utils.IntCounter;
 
@@ -69,58 +76,71 @@ public final class GoldsmithStationStore {
 		}
 	}
 
-	/** Writes every in-progress table and deletes JSON files that no longer match. */
-	public static void saveAll(Collection<GoldsmithStation> stations) {
+	/**
+	 * Writes every in-progress table and deletes JSON files that no longer match.
+	 * @return false when anything could not be written or deleted, so the caller tries again
+	 */
+	public static boolean saveAll(Collection<GoldsmithStation> stations) {
 		File dir = folder();
 		if (!dir.exists()) dir.mkdirs();
 
+		boolean complete = true;
 		Set<String> keep = new HashSet<>();
 		if (stations != null) {
 			for (GoldsmithStation station : stations) {
 				if (station == null || !station.hasProject() || station.getLoc() == null) continue;
 				File file = fileFor(station.getLoc());
 				keep.add(file.getName());
-				if (!retainedFiles.contains(file) || quarantineRetained(file)) write(station, file);
+				if (retainedFiles.contains(file) && !quarantineRetained(file)) complete = false;
+				else if (!write(station, file)) complete = false;
 			}
 		}
 
 		File[] files = dir.listFiles();
-		if (files == null) return;
+		if (files == null) return false;
 		for (File file : files) {
 			if (!file.isFile() || !file.getName().endsWith(".json")) continue;
 			if (!keep.contains(file.getName()) && !retainedFiles.contains(file) && !file.delete()) {
 				GoldsmithLog.warn("Failed to delete leftover goldsmith station file " + file.getName());
+				complete = false;
 			}
 		}
+		return complete;
 	}
 
+	/**
+	 * Reads every saved table.
+	 * @throws IllegalStateException when the folder cannot be read. Taken as empty, the next save would delete them all.
+	 */
 	public static List<GoldsmithStation> loadAll() {
 		List<GoldsmithStation> out = new ArrayList<>();
-		retainedFiles.clear();
+		Set<File> rejected = new HashSet<>();
 		File dir = folder();
-		if (!dir.exists()) {
-			dir.mkdirs();
-			return out;
-		}
+		if (!dir.exists()) dir.mkdirs();
 		File[] files = dir.listFiles();
-		if (files == null) return out;
+		if (files == null) throw new IllegalStateException("Could not read the saved goldsmith stations in " + dir);
 		for (File file : files) {
-			if (!file.isFile() || !file.getName().endsWith(".json")) continue;
+			// Not isFile(): that is also false for a file in a folder without access, which must be kept, not forgotten.
+			if (file.isDirectory() || !file.getName().endsWith(".json")) continue;
 			GoldsmithStation station = loadFile(file);
 			if (station != null) out.add(station);
-			else retainedFiles.add(file);
+			else rejected.add(file);
 		}
+		// Only now, so a load that fails above keeps protecting the files rejected before.
+		retainedFiles.clear();
+		retainedFiles.addAll(rejected);
 		return out;
 	}
 
 	/** Keep rejected bytes recoverable without blocking a new station at the same coordinates. */
 	private static boolean quarantineRetained(File file) {
-		if (file.exists()) {
-			File backup = new File(file.getParentFile(), file.getName() + ".rejected-" + UUID.randomUUID());
-			try {
-				Files.move(file.toPath(), backup.toPath());
-				GoldsmithLog.info("Retained rejected goldsmith station file as " + backup.getName());
-			} catch (IOException ex) {
+		File backup = new File(file.getParentFile(), file.getName() + ".rejected-" + UUID.randomUUID());
+		try {
+			Files.move(file.toPath(), backup.toPath());
+			GoldsmithLog.info("Retained rejected goldsmith station file as " + backup.getName());
+		} catch (IOException ex) {
+			// Only a file that is certainly gone needs no protection. One in a folder without access may still be there.
+			if (!Files.notExists(file.toPath(), LinkOption.NOFOLLOW_LINKS)) {
 				GoldsmithLog.warn("Failed to quarantine goldsmith station file " + file.getName() + ": " + ex.getMessage());
 				return false;
 			}
@@ -129,14 +149,43 @@ public final class GoldsmithStationStore {
 		return true;
 	}
 
-	private static void write(GoldsmithStation station, File file) {
+	private static boolean write(GoldsmithStation station, File file) {
 		StationData data = toData(station);
-		if (data == null) return;
+		if (data == null) return true;
 		file.getParentFile().mkdirs();
-		try (Writer writer = Files.newBufferedWriter(file.toPath(), StandardCharsets.UTF_8)) {
-			GSON.toJson(data, writer);
+		Path target = file.toPath();
+		try {
+			byte[] content = GSON.toJson(data).getBytes(StandardCharsets.UTF_8);
+			if (holds(target, content)) return true;
+			replace(target, content);
+			return true;
 		} catch (IOException ex) {
 			GoldsmithLog.warn("Failed to save goldsmith station " + file.getName() + ": " + ex.getMessage());
+			return false;
+		}
+	}
+
+	/** The old file stays complete until the new one is, so a full disk or a crash never empties it. */
+	private static void replace(Path target, byte[] content) throws IOException {
+		Path temporary = target.resolveSibling(target.getFileName() + ".tmp");
+		try {
+			try (FileChannel channel = FileChannel.open(temporary, StandardOpenOption.CREATE,
+					StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE)) {
+				ByteBuffer bytes = ByteBuffer.wrap(content);
+				while (bytes.hasRemaining()) channel.write(bytes);
+				channel.force(true);
+			}
+			Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+		} finally {
+			Files.deleteIfExists(temporary);
+		}
+	}
+
+	private static boolean holds(Path target, byte[] content) {
+		try {
+			return Arrays.equals(content, Files.readAllBytes(target));
+		} catch (IOException missing) {
+			return false;
 		}
 	}
 
@@ -162,6 +211,16 @@ public final class GoldsmithStationStore {
 		if (project == null) {
 			GoldsmithLog.warn("Goldsmith station file " + file.getName() + " unknown project '" + data.project
 					+ "', leaving it on disk.");
+			return null;
+		}
+		// Without them every count on the table would be dropped, and the next save would make that permanent.
+		if (GoldsmithHitLoader.get().isEmpty() || GoldsmithMaterialLoader.get().isEmpty()) {
+			GoldsmithLog.warn("Goldsmith station file " + file.getName() + " not restored because no hits or materials are loaded, leaving it on disk.");
+			return null;
+		}
+		// A broken config.yml loads no gems, and the gem on the table would not be recognised.
+		if (data.gem != null && ConfigLoader.loadedGems.isEmpty()) {
+			GoldsmithLog.warn("Goldsmith station file " + file.getName() + " not restored because no gems are loaded, leaving it on disk.");
 			return null;
 		}
 		Location loc = GoldsmithStationManager.key(new Location(world, data.x, data.y, data.z));
