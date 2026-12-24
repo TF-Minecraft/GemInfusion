@@ -35,6 +35,7 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParseException;
 
+import net.tfminecraft.geminfusion.ConfigLoader;
 import net.tfminecraft.geminfusion.InfusionMain;
 import net.tfminecraft.tlibs.objects.utils.IntCounter;
 
@@ -212,6 +213,11 @@ public final class GoldsmithStationStore {
 		// Without them every count on the table would be dropped, and the next save would make that permanent.
 		if (GoldsmithHitLoader.get().isEmpty() || GoldsmithMaterialLoader.get().isEmpty()) {
 			GoldsmithLog.warn("Goldsmith station file " + file.getName() + " not restored because no hits or materials are loaded, leaving it on disk.");
+			return null;
+		}
+		// A broken config.yml loads no gems, and the gem on the table would not be recognised.
+		if (data.gem != null && ConfigLoader.loadedGems.isEmpty()) {
+			GoldsmithLog.warn("Goldsmith station file " + file.getName() + " not restored because no gems are loaded, leaving it on disk.");
 			return null;
 		}
 		Location loc = GoldsmithStationManager.key(new Location(world, data.x, data.y, data.z));

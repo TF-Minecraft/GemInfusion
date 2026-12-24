@@ -1,7 +1,9 @@
 package net.tfminecraft.geminfusion;
 
 import java.io.File;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.bukkit.Bukkit;
 import org.bukkit.configuration.file.FileConfiguration;
@@ -89,8 +91,26 @@ public class InfusionMain extends JavaPlugin {
 		reloadConfig();
 		config = getConfig();
 		loader.loadConfig(config);
-		loadGoldsmithConfigs();
-		goldsmithStations.loadPersisted();
+		// A reload that fails keeps the benches in memory, and puts back the hits and materials their counts belong to.
+		List<Runnable> previous = List.of(remember(GoldsmithHitTypeLoader.get()), remember(GoldsmithHitLoader.get()),
+				remember(GoldsmithMaterialTypeLoader.get()), remember(GoldsmithMaterialLoader.get()),
+				remember(ProjectTierLoader.get()), remember(QualityLoader.get()), remember(JewelryProjectLoader.get()));
+		try {
+			loadGoldsmithConfigs();
+			goldsmithStations.loadPersisted();
+		} catch (RuntimeException failed) {
+			previous.forEach(Runnable::run);
+			throw failed;
+		}
+	}
+
+	/** Returns what puts the current entries back. */
+	private static <V> Runnable remember(Map<String, V> registry) {
+		Map<String, V> entries = new LinkedHashMap<>(registry);
+		return () -> {
+			registry.clear();
+			registry.putAll(entries);
+		};
 	}
 
 	public void reloadConfigPCommand(Player p) {

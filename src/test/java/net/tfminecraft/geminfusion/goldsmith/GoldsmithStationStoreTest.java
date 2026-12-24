@@ -6,6 +6,8 @@ import static org.mockito.Mockito.*;
 import java.io.*;
 import java.nio.file.*;
 import java.util.*;
+import net.tfminecraft.geminfusion.ConfigLoader;
+import net.tfminecraft.geminfusion.Gemstone;
 import net.tfminecraft.geminfusion.InfusionMain;
 import org.bukkit.*;
 import org.bukkit.inventory.ItemStack;
@@ -38,6 +40,7 @@ class GoldsmithStationStoreTest {
   void cleanup() {
     GoldsmithHitLoader.get().clear();
     GoldsmithMaterialLoader.get().clear();
+    ConfigLoader.loadedGems.clear();
     InfusionMain.plugin = previous;
     MockBukkit.unmock();
   }
@@ -433,7 +436,25 @@ class GoldsmithStationStoreTest {
     }
   }
 
+  @Test
+  void aBenchWithAGemStaysUntouchedWhileNoGemsAreLoaded() throws Exception {
+    ConfigLoader.loadedGems.clear();
+    String saved = data(",\"gem\":\"AA==\"");
+    Path stored = file("world_1_2_3.json", saved);
+    try (var projects = mockStatic(JewelryProjectLoader.class);
+        var log = mockStatic(GoldsmithLog.class)) {
+      projects.when(() -> JewelryProjectLoader.getByString("ring")).thenReturn(project);
+      assertTrue(GoldsmithStationStore.loadAll().isEmpty());
+      assertTrue(GoldsmithStationStore.saveAll(List.of()));
+      assertEquals(saved, Files.readString(stored));
+      file("world_1_2_3.json", data(""));
+      assertEquals(1, GoldsmithStationStore.loadAll().size());
+    }
+  }
+
   void setupRegistries() {
+    ConfigLoader.loadedGems.clear();
+    ConfigLoader.loadedGems.add(mock(Gemstone.class));
     GoldsmithHitLoader.get().put("any", mock(GoldsmithHit.class));
     GoldsmithMaterialLoader.get().put("any", mock(GoldsmithMaterial.class));
   }

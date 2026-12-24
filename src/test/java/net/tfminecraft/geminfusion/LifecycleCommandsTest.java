@@ -126,6 +126,17 @@ class LifecycleCommandsTest {
       assertThrows(IllegalStateException.class, plugin::reloadConfigCommand);
       store.verify(GoldsmithStationStore::loadAll, never());
     }
+    // One entry that is no section stops the reload halfway: the old objects come back, so counts keep their keys.
+    var hits = Map.copyOf(GoldsmithHitLoader.get());
+    var materials = Map.copyOf(GoldsmithMaterialLoader.get());
+    assertFalse(hits.isEmpty() || materials.isEmpty());
+    java.nio.file.Path config = plugin.getDataFolder().toPath().resolve("goldsmithing/materials.yml");
+    String shipped = java.nio.file.Files.readString(config);
+    java.nio.file.Files.writeString(config, shipped + "\nbroken: text\n");
+    assertThrows(RuntimeException.class, plugin::reloadConfigCommand);
+    java.nio.file.Files.writeString(config, shipped);
+    assertEquals(hits, GoldsmithHitLoader.get());
+    assertEquals(materials, GoldsmithMaterialLoader.get());
     assertTrue(plugin.getGoldsmithStations().getStations().contains(station), "A failed reload keeps the benches");
     plugin.onDisable();
     java.nio.file.Path bench = GoldsmithStationStore.folder().toPath().resolve("world_1_2_3.json");
