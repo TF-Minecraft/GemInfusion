@@ -458,4 +458,23 @@ class GoldsmithStationStoreTest {
     GoldsmithHitLoader.get().put("any", mock(GoldsmithHit.class));
     GoldsmithMaterialLoader.get().put("any", mock(GoldsmithMaterial.class));
   }
+
+  @Test
+  void aFolderWithoutAccessToItsFilesKeepsThemForLater() throws Exception {
+    String saved = data("");
+    Path stored = file("world_1_2_3.json", saved), dir = stored.getParent();
+    var permissions = Files.getPosixFilePermissions(dir);
+    try (var log = mockStatic(GoldsmithLog.class)) {
+      try {
+        // The names can still be listed, the files behind them cannot be reached.
+        Files.setPosixFilePermissions(
+            dir, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+        assertTrue(GoldsmithStationStore.loadAll().isEmpty());
+      } finally {
+        Files.setPosixFilePermissions(dir, permissions);
+      }
+    }
+    assertTrue(GoldsmithStationStore.saveAll(List.of()));
+    assertEquals(saved, Files.readString(stored));
+  }
 }
